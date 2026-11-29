@@ -1,6 +1,6 @@
-// Технолог 3D — работа как приложение и без интернета (для уже открытых заказов). Сборка: 38ab799894
-const BUILD="38ab799894", SHELL_C="cehqr-shell", DATA="cehqr-data", LIBC="cehqr-libs";   // имена постоянные: при обновлении сайта сохранённое не стирается
-const SHELL=["./","3d/","manifest.webmanifest","icon-192.png","icon-512.png","apple-touch-icon.png"];   // 3d/ («Технолог 3D») — сразу: QR на детали должен открыться и без интернета
+// Технолог 3D — работа как приложение и без интернета (для уже открытых заказов). Сборка: 4d2d704700
+const BUILD="4d2d704700", SHELL_C="cehqr-shell", DATA="cehqr-data", LIBC="cehqr-libs";   // имена постоянные: при обновлении сайта сохранённое не стирается
+const SHELL=["./","3d/","manifest.webmanifest","icon-192.png","icon-512.png","apple-touch-icon.png","config.json","w24paint.js"];   // 29.11: config.json (адрес таблицы) и w24paint.js — сразу при установке: раньше они сохранялись только со второго открытия, и без сети приложение было пустым   // 3d/ («Технолог 3D») — сразу: QR на детали должен открыться и без интернета
 const LIBS=/cdnjs\.cloudflare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com/;
 // установка: страницы берём прямо с сервера (cache:"reload"), а не из кэша браузера — иначе можно сохранить старую
 self.addEventListener("install",e=>{ e.waitUntil(caches.open(SHELL_C).then(c=>Promise.all(SHELL.map(u=>c.add(new Request(u,{cache:"reload"})).catch(()=>{})))
@@ -23,6 +23,8 @@ self.addEventListener("activate",e=>{
     if(legacy&&c.navigate) c.navigate(c.url).catch(()=>{}); else try{ c.postMessage({type:"cehqr-sw",build:BUILD}); }catch(_){}
   })),0));
 });
+// 29.11: заказов в памяти телефона — последние 40 (списки orders/index.json, supply.json не трогаем)
+const trimOrders=c=>c.keys().then(ks=>{ const o=ks.filter(q=>/\/orders\/(?!index\.json|supply\.json)[^\/]+$/.test(new URL(q.url).pathname)); return Promise.all(o.slice(0,Math.max(0,o.length-40)).map(q=>c.delete(q))); }).catch(()=>{});
 const isPage=(r,u)=>r.mode==="navigate"||/\/$|\.html$/.test(u.pathname);
 // страницы самого приложения: Work24link (/), Технолог 3D (3d/), Смета (smeta/) — они сами проверяют version.json; vertaks/ — короткий переходник в корень.
 // Остальные (страница клиента k/, sketchup/, dizain…) так не умеют — им «сразу из сохранённых» нельзя, берём с сервера.
@@ -61,7 +63,13 @@ self.addEventListener("fetch",e=>{
       if(m){ e.waitUntil(net.catch(()=>{})); return m; } return net.catch(()=>caches.match(key,{ignoreSearch:true}).then(x=>x||Response.error())); })));
     return; }
   // заказы, данные и остальное — сначала свежие из интернета, без интернета — последние сохранённые
-  const store=/\/(orders|textures)\//.test(u.pathname)?DATA:SHELL_C;
-  e.respondWith(fetch(r).then(res=>{ if(res.ok){ const cp=res.clone(); caches.open(store).then(c=>c.put(r.url.split("#")[0],cp)); } return res; })
-    .catch(()=>caches.match(r.url.split("#")[0],{ignoreSearch:true}).then(m=>m||Response.error())));
+  // 29.11 «Работа без интернета» (Кирилл: «где связь плохо ловит — не заходит»): связь «есть», но не тянет — раньше ждали ответа минутами (config.json, заказ),
+  //   и приложение стояло пустым. Теперь: не ответил интернет за 4 с, а сохранённое есть — отдаём сохранённое; свежее докачивается и ляжет в память на следующий раз.
+  //   Заказы (orders/*, зашифрованные) — храним последние 40 открытых, старые убираем.
+  const store=/\/(orders|textures)\//.test(u.pathname)?DATA:SHELL_C, key=r.url.split("#")[0], net=fetch(r);
+  e.waitUntil(net.then(res=>{ if(res.ok){ const cp=res.clone(); return caches.open(store).then(c=>c.put(key,cp).then(()=>/\/orders\//.test(u.pathname)?trimOrders(c):0)); } }).catch(()=>{}));
+  const saved=()=>caches.match(key,{ignoreSearch:true}).catch(()=>null);
+  e.respondWith(new Promise(ok=>{ let done=false; const fin=v=>{ if(!done&&v){ done=true; ok(v); } };
+    const t=setTimeout(()=>saved().then(fin),4000);
+    net.then(res=>{ clearTimeout(t); fin(res); },()=>{ clearTimeout(t); saved().then(m=>{ if(!done){ done=true; ok(m||Response.error()); } }); }); }));
 });
