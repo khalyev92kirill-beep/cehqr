@@ -53,7 +53,7 @@ function decorsFromCfg(list) {
   }
   return out;
 }
-let firmDecors = [], decorList = [], decors = {}, prices = null, SEND_ON = false;
+let firmDecors = [], decorList = [], decors = {}, prices = null, SEND_ON = false, TOK = '';   // TOK — одноразовый токен страницы для рассылки (snap310)
 // всё, что зависит от ответа фирмы, пересчитываем здесь (и при первом показе, и когда пришёл свежий ответ)
 function deriveCfg() {
   firmDecors = CFG ? decorsFromCfg(CFG.decors) : [];
@@ -447,7 +447,7 @@ function dev() { const key = 'w24-dev'; let v = ''; try { v = localStorage.getIt
 // текст согласия — тот же, что на странице заявки /z/ (утверждён Кириллом 30.11)
 function consentText() { if (MULTI) return CFG && CFG.consent && typeof CFG.consent.text === 'string' ? CFG.consent.text.slice(0, 3000) : 'Текст согласия загружается — попробуйте чуть позже.'; return consentText1(); }
 function consentText1() { const I = k.firm || {}, n = I.name || 'компания'; return 'Нажимая «Отправить», я соглашаюсь, что ' + n + (I.inn ? ', ИНН ' + I.inn : '') + (I.addr ? ', адрес ' + I.addr : '') + ' получит мои имя, телефон, фото и описание заказа и использует их только чтобы связаться со мной и рассчитать заказ. Данные не передаются другим. Отозвать согласие — по телефону фирмы' + (I.phone ? ' ' + I.phone : '') + '.'; }
-const ERR_MULTI = { consent_draft: 'Скоро: отправка нескольким фирмам.', city: 'Выберите город ещё раз — список обновился.', nofirms: 'В вашем городе сейчас нет фирм, принимающих заявки.', consent: 'Нужно согласие на обработку данных.', empty: 'Заполните имя и телефон.', kons: 'Проект не прочитался — обновите страницу и попробуйте ещё раз.', off: 'Сейчас заявки не принимаются — попробуйте позже.', often: 'Слишком много заявок с этого телефона или устройства за сутки.' };
+const ERR_MULTI = { dev: 'Не удалось определить устройство — обновите страницу и попробуйте ещё раз.', phone: 'Проверьте номер телефона — он похож на ненастоящий.', tok: 'Страница устарела — обновили данные, нажмите «Отправить» ещё раз.', consent_draft: 'Скоро: отправка нескольким фирмам.', city: 'Выберите город ещё раз — список обновился.', nofirms: 'В вашем городе сейчас нет фирм, принимающих заявки.', consent: 'Нужно согласие на обработку данных.', empty: 'Заполните имя и телефон.', kons: 'Проект не прочитался — обновите страницу и попробуйте ещё раз.', off: 'Сейчас заявки не принимаются — попробуйте позже.', often: 'Слишком много заявок с этого телефона или устройства за сутки.' };
 let SENT_N = 0;
 const ERR = { often: 'Слишком много заявок с этого телефона или устройства за сутки. Позвоните в компанию.', big: 'Проект получился слишком большим — уберите часть наполнения и попробуйте ещё раз.', consent: 'Нужно согласие на обработку данных.', empty: 'Заполните имя и телефон.', link: 'Ссылка не работает — позвоните в компанию.', lic: 'Компания сейчас не принимает заявки через эту страницу — позвоните им.', save: 'Не получилось сохранить — попробуйте чуть позже.' };
 $('sheetBody').addEventListener('click', e => { if (e.target.id === 'sConsLink') { e.preventDefault(); const t = $('sConsText'); t.textContent = consentText(); t.hidden = !t.hidden; } });
@@ -474,13 +474,14 @@ $('sheetBody').addEventListener('submit', async e => {
     const sheet = await makeSheetJpeg({ k, lay, price, decors, ks }, 600 * 1024);
     go.textContent = 'Отправляю…';
     const ws = wallsOf(k), W = k.room.walls;
-    const body = { action: MULTI ? 'leadSendMulti' : 'leadSend', ...(FIRM ? { firm: FIRM } : {}), ...(MULTI ? { city: cityKey(), consentV: CFG.consent.v } : {}), name: nm, phone: tel, kind: 'Кухня',
+    const body = { action: MULTI ? 'leadSendMulti' : 'leadSend', ...(FIRM ? { firm: FIRM } : {}), ...(MULTI ? { city: cityKey(), consentV: CFG.consent.v, tok: TOK } : {}), name: nm, phone: tel, kind: 'Кухня',
       size: SHAPES[k.shape] + ' · ' + ws.filter(w => w !== 'I').map(w => W[w]).join(' × ') + ' мм',
       budget: price ? `${price.ot}–${price.do}` : '', text: '3D-проект из конструктора № ' + k.project.no + ' (модулей: ' + k.modules.length + ')',
       photos: [], sketch: '', consent: true, site: $('sSite').value, dev: dev(),
       kons: { v: 1, project, priceFrom: price ? price.ot : null, priceTo: price ? price.do : null, ...(lines ? { lines } : {}), sheetPng: sheet, link: await shareUrl() } };
     const j = await fetch(URLS, { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
     SENDING = false;
+    if (MULTI) await refreshTok();   // токен одноразовый — берём новый
     if (j && j.ok) { SENT_N = Math.max(1, Math.min(3, +j.sent || 1)); openSheet('sent'); return; }
     if (MULTI && j && ERR_MULTI[j.error]) { go.disabled = false; go.textContent = 'Отправить'; err(ERR_MULTI[j.error]); return; }
     go.disabled = false; go.textContent = 'Отправить';
@@ -488,6 +489,7 @@ $('sheetBody').addEventListener('submit', async e => {
     err(j && j.error === 'busy' ? (j.msg || 'Сейчас много заявок — позвоните по телефону фирмы.') : (ERR[j && j.error] || 'Не отправилось. Проверьте интернет и попробуйте ещё раз.'));
   } catch (x) { SENDING = false; go.disabled = false; go.textContent = 'Отправить'; err('Не отправилось. Проверьте интернет и попробуйте ещё раз.'); console.warn(x); }
 });
+async function refreshTok() { if (!MULTI || !URLS || !CITY) return; try { const j = await fetch(api('action=konsCfgCity&city=' + encodeURIComponent(cityKey())), { cache: 'no-cache' }).then(r => r.json()); if (j && j.ok) TOK = String(j.tok || ''); } catch { } }
 // ---------- свежий ответ фирмы (stale-while-revalidate) ----------
 function applyCfg() {
   deriveCfg(); setFirm(); pickMaterials(); ks.decors = decors; refresh();
@@ -502,6 +504,7 @@ async function loadCfg() {
   try { j = await fetch(api(MULTI ? 'action=konsCfgCity&city=' + encodeURIComponent(want) : 'action=konsCfg'), { cache: 'no-cache' }).then(r => r.json()); if (!j || !j.ok) { err = (j && j.error) || 'cfg'; j = null; } }
   catch { err = 'net'; }
   if (MULTI && want !== cityKey()) return;   // пока ждали — клиент выбрал другой город
+  if (MULTI && j) { TOK = String(j.tok || ''); delete j.tok; }   // токен не хранится и не сравнивается — он новый на каждый запрос
   if (MULTI && err === 'city') { CITY = null; try { localStorage.removeItem('w24-kons-city'); } catch { } lsDel(CKEY); CFG = null; applyCfg(); openSheet('city'); window.__cfgState = 'error'; return; }
   if (j) {
     const same = CFG && JSON.stringify(CFG) === JSON.stringify(j);
