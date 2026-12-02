@@ -1,5 +1,5 @@
 // Шторки шкафа-купе (как у кухни: Форма = как стоит, Размеры, Модули = секции, Цвета = корпус/профиль, Дверь — по нажатию).
-import { KUPE, inner } from './kupe.js';
+import { KUPE, inner, SAMPLES } from './kupe.js';
 
 const thumb = (d, esc) => {
   const t = d.tex ? `assets/thumbs/${d.tex}.jpg` : (d.thumbUrl || d.img);
@@ -16,15 +16,17 @@ export function kupeSheet(name, { k, lay, decorList, decors, esc, sel }) {
   const it = k.item, g = inner(it);
   if (name === 'shape') return `<h3>Как стоит шкаф</h3><div class="note">Ниша — от стены до стены и от пола до потолка.</div><div class="chips" style="margin-top:10px">` +
     Object.entries(KUPE.mounts).map(([v, n]) => `<button class="chip ${it.mount === v ? 'on' : ''}" data-kmount="${v}">${n}</button>`).join('') + '</div>' +
+    '<div class="sec">Начать с образца</div><div class="chips">' + Object.entries(SAMPLES).map(([key, s]) => `<button class="chip" data-ksample="${key}">${s.name}</button>`).join('') + '</div>' +
     '<div class="sec">Другое изделие</div><div class="chips"><button class="chip" data-act="pickKind">Сменить изделие</button></div>';
   if (name === 'walls') {
-    const f = (key, label, val) => `<label class="field" style="flex:1"><span>${label}</span><input inputmode="numeric" data-kdim="${key}" value="${esc(val)}"></label>`;
+    const f = (key, label, val) => `<label class="field" style="flex:1;min-width:0"><span>${label}</span><input inputmode="numeric" data-kdim="${key}" value="${esc(val)}"${key[0] === 'f' ? ' style="width:56px"' : ''}></label>`;
     return `<h3>Размеры</h3><div class="note">${it.mount === 'free' ? 'Габарит шкафа' : 'Ниша — от стены до стены и от пола до потолка'}, в мм. Кривизну стен замерит мастер.</div>
       <div class="sec">Ширина · высота · глубина</div>${f('w', 'Ширина', it.w)}${f('h', 'Высота', it.h)}${f('d', 'Глубина', it.d)}
       <div class="sec">Сверху и по бокам</div><div class="chips">
         <button class="chip ${it.top === 'ceiling' ? 'on' : ''}" data-ktop="ceiling">До потолка</button><button class="chip ${it.top === 'roof' ? 'on' : ''}" data-ktop="roof">Своя крыша</button>
         <button class="chip ${it.sides.L === 'wall' ? 'on' : ''}" data-kside="L">Слева стена</button><button class="chip ${it.sides.R === 'wall' ? 'on' : ''}" data-kside="R">Справа стена</button></div>
       ${it.sides.L === 'panel' || it.sides.R === 'panel' ? '<div class="note" style="background:#fff7d6;padding:8px 10px;border-radius:10px">Где нет стены — ставим боковину ЛДСП 16 мм, секции станут уже.</div>' : ''}
+      ${it.sides.L === 'wall' || it.sides.R === 'wall' ? `<div class="sec">Доборы у стен (0 или 10–50 мм)</div><div style="display:flex;gap:8px">${it.sides.L === 'wall' ? f('fL', 'Слева', (it.fill || {}).L || 0) : ''}${it.sides.R === 'wall' ? f('fR', 'Справа', (it.fill || {}).R || 0) : ''}</div><div class="note">Добор закрывает неровность стены, двери не трут стену.</div>` : ''}
       <div class="sec">Цоколь</div><div class="chips">${[0, 60, 100].map(v => `<button class="chip ${it.plinth === v ? 'on' : ''}" data-kplinth="${v}">${v ? v + ' мм' : 'без цоколя'}</button>`).join('')}</div>
       <div class="row2"><button class="btn main" data-act="kApply">Применить</button></div>`;
   }
@@ -33,6 +35,7 @@ export function kupeSheet(name, { k, lay, decorList, decors, esc, sel }) {
     return `<h3>Секции</h3><div class="note">Внутренняя ширина ${esc(g.wIn)} мм: занято ${esc(f.used)}${f.diff ? ` — <b style="color:var(--warn)">${f.diff > 0 ? 'лишние' : 'свободно'} ${esc(Math.abs(f.diff))} мм</b>` : ''}. Перегородки удобнее ставить по стыкам дверей.</div>` +
       it.sections.map((s, i) => `<div class="stepper"><span class="lbl">Секция ${i + 1}</span><button data-ksec="${i}" data-kw="-1">−</button><div class="val">${esc(s.w)} мм</div><button data-ksec="${i}" data-kw="1">+</button></div>`).join('') +
       `<div class="row2"><button class="btn" data-act="kSecDel">− секция</button><button class="btn" data-act="kSecAdd">+ секция</button><button class="btn main" data-act="kSecEven">Поровну</button></div>
+       <div class="row2"><button class="btn" data-act="kSecAlign">Выровнять по дверям</button></div>
        <div class="note">Наполнение — кнопка «Наполнение» в 3D или вид «Стена» → «Внутри»: нажмите зону.</div>`;
   }
   if (name === 'colors') {

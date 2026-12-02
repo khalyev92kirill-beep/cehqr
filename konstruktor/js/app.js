@@ -1,5 +1,5 @@
 // Связка: данные → раскладка → цена → 3D / план / стена → шторки.
-import { UPPER_MODES, upperOf, sanitizeProject, layoutKitchen, autoLayout, autoUppers, wallsOf, runOf, TYPE_NAMES, ROW_TYPES, SHAPES, WALL_NAMES, WIDTH, FILL_NAMES, nodeAt, parentOf } from './model.js';
+import { FILL_SETS, UPPER_MODES, upperOf, sanitizeProject, layoutKitchen, autoLayout, autoUppers, wallsOf, runOf, TYPE_NAMES, ROW_TYPES, SHAPES, WALL_NAMES, WIDTH, FILL_NAMES, nodeAt, parentOf } from './model.js';
 import { buildList } from './list.js';
 import { computePrice, rub } from './price.js';
 import { makeSheetJpeg, ONE_P } from './list.js';
@@ -8,6 +8,13 @@ const cssUrl = u => String(u || '').replace(/["'()\\\s<>]/g, c => encodeURICompo
 const thumbOf = d => d.tex ? `assets/thumbs/${d.tex}.jpg` : (d.thumbUrl || d.img);
 import { KitchenScene } from './scene.js';
 import { renderPlan, renderWall } from './plan2d.js';
+// изделия кроме кухни — в своих файлах (план: docs/zadaniya/2026-12-03-konstruktor-shkafy-plan.md)
+import { KUPE, sanitizeKupe, layoutKupe, priceKupe, setDoors, setSections, autoDoors, alignToDoors, SAMPLES } from './items/kupe.js';
+import { renderKupeWall, renderKupePlan } from './items/kupe2d.js';
+import { kupeSheet } from './items/kupe-ui.js';
+import { ITEMS } from './items/index.js';
+import { setPanels, autoPanels } from './items/peregorodka.js';
+import { GAR, autoWall as garAutoWall, garPreset } from './items/garderob.js';
 
 const q = new URLSearchParams(location.search);
 const $ = id => document.getElementById(id);
@@ -38,7 +45,8 @@ if (MULTI) {   // выбранный раньше город и сохранён
 }
 let cfgCache = FKEY ? readCfgCache() : null;
 if (cfgCache && Date.now() - cfgCache.t < DAY) { CFG = cfgCache.cfg; CFG_STATE = 'cache'; } else cfgCache = null;
-const GROUP_FOR = { front: 'facade', body: 'corpus', top: 'top', apron: 'apron' };
+const KUPE_KEYS = ['kupe_rels_verh', 'kupe_rels_niz', 'kupe_rolik', 'kupe_stopor', 'kupe_uplotnitel', 'plenka_bezop', 'pantograf', 'bryuchnica', 'obuvnica', 'peregorodka_podves'];
+const GROUP_FOR = { front: 'facade', body: 'corpus', top: 'top', apron: 'apron', insert: 'insert', profile: 'profile' };
 const DEF_LOOK = { facade: { rough: 0.55, cc: 0.2 }, corpus: { rough: 0.6, cc: 0 }, top: { rough: 0.5, cc: 0.4 }, apron: { rough: 0.5, cc: 0.3 } };
 // декоры: фирмы (из номенклатуры, с картинкой) или запасные свои; цен у запасных нет
 function decorsFromCfg(list) {
@@ -48,19 +56,23 @@ function decorsFromCfg(list) {
     const okImg = !d.img || /^(https:\/\/|assets\/|\.\/assets\/)/.test(d.img);   // картинки — только https (или свои файлы)
     if (!okImg) continue;
     const imgId = typeof d.imgId === 'string' && /^[A-Za-z0-9_-]{5,80}$/.test(d.imgId) ? d.imgId : '';
-    out.push({ id: d.group + ':' + d.id, name: String(d.name || '').slice(0, 60), brand: '', group: d.priceGroup || '', img: d.img || '', imgId, color: d.color || '',
+    out.push({ id: d.group + ':' + d.id, name: String(d.name || '').slice(0, 60), brand: '', group: d.priceGroup || '', img: d.img || '', imgId, color: d.color || '', ...(['mirror', 'mirror_dark', 'glass'].includes(d.insert) ? { insert: d.insert } : {}),
       size: d.size || 0.8, sat: 1, for: [kind], ...DEF_LOOK[kind] });
   }
   return out;
 }
-let firmDecors = [], decorList = [], decors = {}, prices = null, SEND_ON = false, TOK = '';   // TOK — одноразовый токен страницы для рассылки (snap310)
+let firmDecors = [], decorList = [], decors = {}, prices = null, SEND_ON = false, CONSENT_DRAFT = false, TOK = '';   // TOK — одноразовый токен страницы для рассылки (snap310)
 // всё, что зависит от ответа фирмы, пересчитываем здесь (и при первом показе, и когда пришёл свежий ответ)
 function deriveCfg() {
   firmDecors = CFG ? decorsFromCfg(CFG.decors) : [];
   decorList = [...firmDecors];
-  for (const kind of ['facade', 'corpus', 'top', 'apron']) if (!decorList.some(d => d.for.includes(kind))) decorList.push(...decorsJson.list.filter(d => d.for.includes(kind)).map(d => ({ ...d, for: [kind], fallback: true })));
+  // запасные свои декоры для видов, которых нет у фирмы (одна запись на декор — со всеми его видами)
+  const need = ['facade', 'corpus', 'top', 'apron', 'insert', 'profile'].filter(kind => !decorList.some(d => d.for.includes(kind)));
+  for (const d of decorsJson.list) { const kinds = d.for.filter(x => need.includes(x)); if (kinds.length) decorList.push({ ...d, for: kinds, fallback: true }); }
   if (MULTI) { prices = CFG && CFG.prices ? { from: pricesFromCity(CFG.prices, 'from'), to: pricesFromCity(CFG.prices, 'to') } : null;
-    SEND_ON = !!(URLS && CITY && CFG && CFG.firms > 0) && !(CFG.consent && CFG.consent.draft === true); }   // snap308: пока согласие — черновик, отправки нет
+    // пока текст согласия не утверждён (consent.draft) — отправку нескольким фирмам не даём
+    CONSENT_DRAFT = !!(CFG && CFG.consent && CFG.consent.draft);
+    SEND_ON = !!(URLS && CITY && CFG && CFG.firms > 0) && !CONSENT_DRAFT; }
   else { prices = CFG && CFG.showPrice !== false ? pricesFromCfg(CFG.prices) : null;
     SEND_ON = !!(URLS && CFG && CFG.on !== false); }
   // уже загруженные картинки не грузим заново: переносим их в новые записи с тем же id и той же картинкой
@@ -71,9 +83,9 @@ function pricesFromCity(pr, which) {
   const num = o => (o && typeof o[which] === 'number' && o[which] >= 0) ? o[which] : undefined;
   const G = pr.groups || {}, grp = key => new Proxy({}, { get: () => num(G[key]) });
   const fx = key => num((pr.fix || {})[key]), W = pr.works || {};
-  return { korpus_m2: grp('body'), fasad_m2: grp('front'), stoleshnica_mp: grp('top'), fartuk_mp: grp('apron'), stoleshnica_ostrov_k: 1.5,
+  return { korpus_m2: grp('body'), fasad_m2: grp('front'), stoleshnica_mp: grp('top'), fartuk_mp: grp('apron'), vstavka_m2: grp('insert'), profil_mp: grp('profile'), kromka_mp: fx('kromka'), stoleshnica_ostrov_k: 1.5,
     zadnyaya_m2: fx('zadnyaya'), cokol_mp: fx('cokol'),
-    furnitura: Object.fromEntries(['petlya', 'napravlyayushchie', 'ruchka', 'podemnik', 'sushka', 'opora', 'polkoderzhatel', 'shtanga', 'korzina', 'tolkatel'].map(x => [x, fx(x)])),
+    furnitura: Object.fromEntries(['petlya', 'napravlyayushchie', 'ruchka', 'podemnik', 'sushka', 'opora', 'polkoderzhatel', 'shtanga', 'korzina', 'tolkatel', ...KUPE_KEYS].map(x => [x, fx(x)])),
     sborka_procent: num(W.assembly), dostavka: num(W.delivery), razbros: { ot: 1, do: 1 } };
 }
 // цены: только из konsCfg (уже клиентские цены фирмы); нет — «Цены уточнит мастер», ничего не выдумываем
@@ -81,8 +93,8 @@ function pricesFromCfg(pr) {
   if (!pr) return null;
   const flat = {}; for (const [key, v] of Object.entries(pr)) if (key !== 'works' && v && typeof v.price === 'number') flat[key] = v.price;
   const g = key => (pr[key] && typeof pr[key].price === 'number') ? pr[key].price : undefined;
-  return { korpus_m2: flat, fasad_m2: flat, stoleshnica_mp: flat, fartuk_mp: flat, stoleshnica_ostrov_k: 1.5, zadnyaya_m2: g('zadnyaya'), cokol_mp: g('cokol'),
-    furnitura: Object.fromEntries(['petlya', 'napravlyayushchie', 'ruchka', 'podemnik', 'sushka', 'opora', 'polkoderzhatel', 'shtanga', 'korzina', 'tolkatel'].map(x => [x, g(x)])),
+  return { korpus_m2: flat, fasad_m2: flat, stoleshnica_mp: flat, fartuk_mp: flat, vstavka_m2: flat, profil_mp: flat, kromka_mp: g('kromka'), stoleshnica_ostrov_k: 1.5, zadnyaya_m2: g('zadnyaya'), cokol_mp: g('cokol'),
+    furnitura: Object.fromEntries(['petlya', 'napravlyayushchie', 'ruchka', 'podemnik', 'sushka', 'opora', 'polkoderzhatel', 'shtanga', 'korzina', 'tolkatel', ...KUPE_KEYS].map(x => [x, g(x)])),
     sborka_procent: pr.works ? pr.works.assembly : undefined, dostavka: pr.works ? pr.works.delivery : undefined };
 }
 deriveCfg();
@@ -94,7 +106,8 @@ async function unpack(s) { const st = new Blob([unb64u(s)]).stream().pipeThrough
 let k = k0;
 const hq = new URLSearchParams(location.hash.slice(1)), hp = hq.get('p'), hj = hq.get('pj');
 // #p= — сжатый проект (ссылка «Поделиться»), #pj= — тот же проект просто в base64 (удобно приложению фирмы)
-if (hp || hj) { try { const st = hp ? await unpack(hp) : JSON.parse(new TextDecoder().decode(unb64u(hj)));
+let LINK_ST = null;
+if (hp || hj) { try { const st = hp ? await unpack(hp) : JSON.parse(new TextDecoder().decode(unb64u(hj))); LINK_ST = st;
   const c = sanitizeProject(st, k0);   // всё из ссылки — через проверку: только известные поля, числа в пределах
   if (c) k = { ...k0, ...c, sizes: k0.sizes, project: c.project || undefined }; }
   catch (e) { console.warn('ссылка на проект не прочиталась', e); } }
@@ -102,7 +115,9 @@ if (!k.project) { const d = new Date(), p2 = n => String(n).padStart(2, '0');
   k.project = { no: `К-${String(d.getFullYear()).slice(2)}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${Math.floor(100 + Math.random() * 900)}`, date: d.toISOString().slice(0, 10) }; }
 function setFirm() { k.firm = MULTI ? { name: CITY ? 'Мебельные фирмы — ' + CITY.n : 'Мебельные фирмы вашего города' } : CFG && CFG.firm ? CFG.firm : (URLS ? {} : firmLocal); document.title = 'Конструктор кухни' + (k.firm && k.firm.name ? ' — ' + k.firm.name : ''); }
 setFirm();
-const projectState = () => ({ v: 1, shape: k.shape, room: k.room, options: k.options, materials: k.materials, modules: k.modules, project: k.project });
+const projectState = () => ITEMS[k.kind]
+  ? { v: 2, kind: k.kind, room: { ceiling: k.room.ceiling, walls: k.room.walls }, materials: k.materials, item: k.item, project: k.project }
+  : { v: 1, shape: k.shape, room: k.room, options: k.options, materials: k.materials, modules: k.modules, project: k.project };
 async function shareUrl() {
   const url = location.origin + location.pathname + (FIRM ? '?f=' + FIRM : '') + '#p=' + await pack(projectState()); history.replaceState(null, '', url); return url;
 }
@@ -124,10 +139,34 @@ if (q.get('upper') && UPPER_MODES[q.get('upper')]) k.options = { ...k.options, u
 if (q.get('ceiling')) k.room = { ...k.room, ceiling: Math.max(2400, Math.min(3200, +q.get('ceiling') || 2700)) };
 // проба модели без правки файла: ?model_oven=assets/models/oven.glb
 for (const key of Object.keys(modelsCfg)) if (q.get('model_' + key)) modelsCfg[key] = q.get('model_' + key);
+// ---------- вид изделия (кухня / шкаф-купе); старые ссылки без kind — кухня ----------
+k.kind = 'kitchen';
+function kupeDecor() { const pick = (kind, re) => { const l = decorList.filter(d => d.for.includes(kind)); return ((l.find(d => re.test(d.id + ' ' + d.name)) || l[0]) || {}).id; };
+  return { ldsp: pick('insert', /oak_white|дуб бел/i), mirror: pick('insert', /mirror_s|зеркало сер/i), glass: pick('insert', /glass|стекло/i), profile: pick('profile', /silver|серебр/i) }; }
+function kSync() {   // секции изделия = «модули» для наполнения; комната — под изделие
+  const I = ITEMS[k.kind], it = k.item; k.shape = I.shape(it); k.modules = I.modules(it); k.room = I.room(it, k.room);
+}
+// декоры дверей купе — из списка фирмы (пришёл ответ фирмы — заменяем запасные на её; совпадающие по имени — сохраняем)
+function fixKupeDecors() {
+  if (!k.item || !k.item.doors) return; const it = k.item, kd = kupeDecor();
+  const fit = (old, kind, def) => { if (decors[old] && decors[old].for.includes(kind)) return old;
+    const m = decorList.find(d => d.for.includes(kind) && (d.id.split(':')[1] === old || (d.id.split(':')[1] || '').split('-')[0] === old || d.id.split(':')[1] === (old.split(':')[1] || '').split('-')[0]));
+    return m ? m.id : def; };
+  it.doors.profile = fit(it.doors.profile, 'profile', kd.profile);
+  for (const dr of it.doors.list) for (const p of dr.parts) p.fill = fit(p.fill, 'insert', /mirror|зерк/i.test(p.fill) ? kd.mirror : kd.ldsp);
+}
+function initKind(kind, srcItem) {
+  if (!ITEMS[kind]) { k.kind = 'kitchen'; return; }
+  k.kind = kind; k.item = ITEMS[kind].sanitize(srcItem, k.room, kupeDecor()); kSync();
+}
+const KIND_Q = q.get('kind');
+let kindChosen = !!LINK_ST || KIND_Q === 'kitchen' || !!ITEMS[KIND_Q];
+if (LINK_ST ? ITEMS[LINK_ST.kind] : ITEMS[KIND_Q]) initKind(LINK_ST ? LINK_ST.kind : KIND_Q, LINK_ST && LINK_ST.item);
 if (!k.modules) autoLayout(k);
+if (k.kind === 'kupe' && !LINK_ST && SAMPLES[q.get('sample')]) { k.item = sanitizeKupe(SAMPLES[q.get('sample')].make(k.room, kupeDecor()), k.room, kupeDecor()); kSync(); }   // ?sample=s2|s3|sn — образец купе
 $('bShare').onclick = async () => {
   const url = await shareUrl();
-  try { if (navigator.share && innerWidth < 900) { await navigator.share({ title: 'Проект кухни ' + k.project.no, url }); return; } } catch { return; }
+  try { if (navigator.share && innerWidth < 900) { await navigator.share({ title: (ITEMS[k.kind] ? ITEMS[k.kind].name : 'Проект кухни') + ' № ' + k.project.no, url }); return; } } catch { return; }
   try { await navigator.clipboard.writeText(url); toast('Ссылка на проект скопирована'); } catch { prompt('Ссылка на проект:', url); }
 };
 function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600); }
@@ -156,7 +195,8 @@ async function imgFallback(dc) {
 }
 const ks = new KitchenScene($('view'), { imgFallback, lowQuality: weak, noAdapt: q.has('snap'), exposure: num('exp'), env: num('env'), sun: num('sun'), spot: num('spot'), under: num('under'), ao: num('ao') });
 await ks.init(decors, modelsCfg);
-ks.onPick = idx => select(idx >= 0 ? k.modules[idx] : null, true);
+ks.onPick = idx => { if (ITEMS[k.kind]) { if (idx >= 0 && ITEMS[k.kind].sectionSheet) { secSel = idx; openSheet('section'); } return; } select(idx >= 0 ? k.modules[idx] : null, true); };
+ks.onKupePick = s => { kupeSel = { door: s.door, part: s.part || 0 }; openSheet('door'); };
 // ---------- наполнение ----------
 let zoneSel = null, fillOn = false;
 ks.onZonePick = z => { zoneSel = z ? { modIdx: z.modIdx, path: z.path } : null; ks.setZoneSel(zoneSel); if (z) openSheet('zone'); else if (sheetName === 'zone') closeSheet(); };
@@ -184,12 +224,16 @@ async function rebuild3d() {
   return building;
 }
 function refresh({ rebuild = true } = {}) {
-  lay = layoutKitchen(k);
-  if (MULTI && prices) { const pf = computePrice(k, lay, prices.from, decors), pt = computePrice(k, lay, prices.to, decors);
+  const I = ITEMS[k.kind], calc = P => I ? I.price(k, lay, P, decors) : computePrice(k, lay, P, decors);
+  lay = I ? I.layout(k) : layoutKitchen(k);
+  document.querySelector('.title b').textContent = I ? I.title : 'Ваша кухня';
+  $('bFill').hidden = k.kind === 'peregorodka';   // у перегородки нет наполнения
+  if (MULTI && prices) { const pf = calc(prices.from), pt = calc(prices.to);
     price = { ...pt, multi: true, from: pf, ot: pf.total, do: pt.total, missing: pt.missing }; }
-  else price = prices && !MULTI ? computePrice(k, lay, prices, decors) : null;
+  else price = prices && !MULTI ? calc(prices) : null;
   const W = k.room.walls, ws = wallsOf(k);
-  $('sub').textContent = `${SHAPES[k.shape]} · ${ws.filter(w => w !== 'I').map(w => W[w]).join(' × ')} мм`;
+  $('sub').textContent = I ? I.sub(k.item) : `${SHAPES[k.shape]} · ${ws.filter(w => w !== 'I').map(w => W[w]).join(' × ')} мм`;
+  saveLast();
   const loadingPrice = !price && CFG_STATE === 'loading';
   const nn = n => n.toLocaleString('ru-RU').replace(/[\u00a0,]/g, ' ');
   if (MULTI) {
@@ -201,8 +245,9 @@ function refresh({ rebuild = true } = {}) {
   }
   $('bSend').textContent = MULTI ? 'Отправить фирмам (до 3)' : 'Отправить мастеру';
   $('priceMore').hidden = !price;
-  $('bSend').hidden = !SEND_ON;
-  { const soon = MULTI && !!(CFG && CFG.firms > 0 && CFG.consent && CFG.consent.draft === true); let sn = $('bSoon'); if (soon) { if (!sn) { sn = document.createElement('div'); sn.id = 'bSoon'; sn.style.cssText = 'font-size:13px;opacity:.75;padding:8px 12px'; sn.textContent = 'Скоро: отправка нескольким фирмам'; $('bSend').insertAdjacentElement('afterend', sn); } sn.hidden = false; } else if (sn) sn.hidden = true; }
+  $('bSend').hidden = !SEND_ON && !(MULTI && CONSENT_DRAFT && CITY);
+  $('bSend').disabled = !SEND_ON;
+  if (MULTI && CONSENT_DRAFT && CITY) $('bSend').textContent = 'Скоро: отправка нескольким фирмам';
   if (!ws.includes(curWall)) curWall = ws[0];
   render2d();
   if (rebuild) rebuild3d().then(() => ks.setSelected(selIdx()));
@@ -211,7 +256,22 @@ function refresh({ rebuild = true } = {}) {
 }
 
 // ---------- плоские виды ----------
+let wallMode = 'doors', kupeSel = { door: 0, part: 0 }, secSel = 0;
 function render2d() {
+  const I = ITEMS[k.kind];
+  if (I) {
+    if (view === 'plan') I.plan2d($('svg2d'), k, lay);
+    if (view === 'wall') {
+      const views = I.views(k.item); if (!views.includes(wallMode)) wallMode = views[0];
+      I.wall2d($('svg2d'), k, lay, decors, { view: wallMode, sel: wallMode === 'doors' ? (sheetName === 'door' ? kupeSel : null) : zoneSel,
+        onDoor: s => { kupeSel = s; openSheet('door'); render2d(); }, onZone: z => ks.onZonePick(z) });
+      $('wallTabs').innerHTML = views.map(v => `<button data-km="${v}" class="${wallMode === v ? 'on' : ''}">${esc(I.viewName(v, k.item))}</button>`).join('');
+      $('wallFill').innerHTML = I.fillText(k, lay, wallMode);
+      $('bAutoWall').hidden = !I.auto;
+    }
+    return;
+  }
+  $('bAutoWall').hidden = false;
   const opts = { selected: selIdx(), onPick: idx => select(k.modules[idx], true) };
   if (view === 'plan') renderPlan($('svg2d'), k, lay, { ...opts, row: planRow });
   if (view === 'wall') {
@@ -231,8 +291,8 @@ function setView(v) {
 $('viewSeg').onclick = e => { const b = e.target.closest('button'); if (b) setView(b.dataset.v); };
 $('ctxPlan').onclick = e => { const b = e.target.closest('button'); if (!b) return; planRow = b.dataset.row;
   $('ctxPlan').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); render2d(); };
-$('wallTabs').onclick = e => { const b = e.target.closest('button'); if (b) { curWall = b.dataset.w; render2d(); } };
-$('bAutoWall').onclick = () => autoWall(curWall);
+$('wallTabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.km) { wallMode = b.dataset.km; render2d(); return; } curWall = b.dataset.w; render2d(); };
+$('bAutoWall').onclick = () => { const I = ITEMS[k.kind]; if (I) { if (I.auto) { I.auto(k.item, wallMode); kSync(); refresh(); } return; } autoWall(curWall); };
 // свайп между стенами
 let sx0 = null;
 $('flat').addEventListener('pointerdown', e => { sx0 = e.clientX; });
@@ -291,7 +351,8 @@ function closeSheet() { sheetName = null; $('sheet').classList.remove('on'); doc
 function openSheet(name, keep) {
   sheetName = name; const B = $('sheetBody'); let h = '';
   document.querySelectorAll('#steps button').forEach(b => b.classList.toggle('on', b.dataset.s === name));
-  if (name === 'city') {
+  if (ITEMS[k.kind] && ITEMS[k.kind].sheets.includes(name)) h = ITEMS[k.kind].sheet(name, { k, lay, decorList, decors, esc, sel: name === 'door' ? kupeSel : secSel });
+  else if (name === 'city') {
     h = `<h3>Ваш город</h3><div class="note">Заявку получат до 3 мебельных фирм вашего города, каждая пришлёт своё предложение.</div>` +
       (CITIES === null ? '<div class="note">Загружаем список городов…</div>' : !CITIES.length ? '<div class="note">Пока нет фирм в вашем городе. Конструктором можно пользоваться — отправка заявок появится, когда фирмы подключатся.</div>'
         : '<div class="chips" style="margin-top:10px">' + CITIES.map((c, i) => `<button class="chip ${CITY && CITY.k === c.k ? 'on' : ''}" data-city="${i}">${esc(c.n)}</button>`).join('') + '</div>');
@@ -307,8 +368,8 @@ function openSheet(name, keep) {
       `<tr class="tot"><td>Итого по расчёту</td><td></td><td class="s">${rub(price.total)}</td></tr></table><div class="note">Не входит: ${esc(price.neVhodit)}.</div>` + (price.missing.length ? `<div class="note">Цену уточнит мастер: ${esc(price.missing.join(', '))}.</div>` : '');
   } else if (name === 'send') {
     const f = k.firm || {};
-    h = (MULTI ? `<h3>Отправить фирмам</h3><div class="note">Проект кухни и лист с видами получат до 3 мебельных фирм города ${esc(CITY ? CITY.n : '')}. Каждая пришлёт своё предложение.</div>`
-      : `<h3>Отправить мастеру</h3><div class="note">${esc(f.name || 'Фирма')} получит проект кухни, лист с видами${price ? ' и примерную цену' : ''} и свяжется с вами.</div>`) + `
+    h = (MULTI ? `<h3>Отправить фирмам</h3><div class="note">Проект ${ITEMS[k.kind] ? "(" + ITEMS[k.kind].name.toLowerCase() + ")" : "кухни"} и лист с видами получат до 3 мебельных фирм города ${esc(CITY ? CITY.n : '')}. Каждая пришлёт своё предложение.</div>`
+      : `<h3>Отправить мастеру</h3><div class="note">${esc(f.name || 'Фирма')} получит проект ${ITEMS[k.kind] ? '(' + esc(ITEMS[k.kind].name.toLowerCase()) + ')' : 'кухни'}, лист с видами${price ? ' и примерную цену' : ''} и свяжется с вами.</div>`) + `
       <form id="sendForm" autocomplete="on">
       <div class="sec">Как к вам обращаться</div><label class="field"><input id="sNm" name="name" maxlength="60" placeholder="Имя" style="text-align:left;width:100%"></label>
       <div class="sec">Телефон</div><label class="field"><input id="sTel" name="tel" type="tel" inputmode="tel" maxlength="20" placeholder="+7 …" style="text-align:left;width:100%"></label>
@@ -355,9 +416,10 @@ function openSheet(name, keep) {
     const c = zoneCtx(); if (!c) return closeSheet();
     const { m, z } = c, par = parentOf(c.m.inner || c.L.innerDefault, z.path);
     const deep = z.path.length >= 8;
-    const can = { shelf: z.h >= 220 && !deep, part: z.w >= 280 && !deep, drawer: z.h >= 140 && m.row !== 'up', rod: z.h >= 350, dryer: z.w >= 250, basket: z.h >= 140 };
-    h = `<h3>Зона ${esc(Math.round(z.w))} × ${esc(Math.round(z.h))} мм</h3><div class="note">${esc(TYPE_NAMES[m.type])} ${esc(m.w)} · ${WALL_NAMES[m.wall].toLowerCase()} · нажмите, что поставить</div>
-      <div class="chips" style="margin-top:10px">${Object.entries(FILL_NAMES).map(([key, n]) => `<button class="chip ${z.fill === key ? 'on' : ''}" data-fill="${key}" ${can[key] ? '' : 'disabled style="opacity:.4"'}>${n}</button>`).join('')}</div>` +
+    const can = { shelf: z.h >= 220 && !deep, part: z.w >= 280 && !deep, drawer: z.h >= 140 && m.row !== 'up', rod: z.h >= 350, dryer: z.w >= 250, basket: z.h >= 140, panto: z.h >= 450, trousers: z.h >= 300, shoes: z.h >= 150 };
+    const FS = FILL_SETS[ITEMS[k.kind] ? 'kupe' : 'kitchen'];
+    h = `<h3>Зона ${esc(Math.round(z.w))} × ${esc(Math.round(z.h))} мм</h3><div class="note">${ITEMS[k.kind] ? 'Секция ' + esc(zoneSel.modIdx + 1) + ' · ' + esc(m.w) + ' мм' : esc(TYPE_NAMES[m.type]) + ' ' + esc(m.w) + ' · ' + WALL_NAMES[m.wall].toLowerCase()} · нажмите, что поставить</div>
+      <div class="chips" style="margin-top:10px">${Object.entries(FILL_NAMES).filter(([key]) => FS.includes(key)).map(([key, n]) => `<button class="chip ${z.fill === key ? 'on' : ''}" data-fill="${key}" ${can[key] ? '' : 'disabled style="opacity:.4"'}>${n}</button>`).join('')}</div>` +
       (par && !par.fixed ? `<div class="stepper"><span class="lbl">${par.split === 'h' ? 'Полка' : 'Перегородка'}</span><button data-move="-1">${par.split === 'h' ? '▼' : '◀'}</button><div class="val">${esc(Math.round(par.pos))} мм</div><button data-move="1">${par.split === 'h' ? '▲' : '▶'}</button></div>` : '') +
       `<div class="row2">${par && !par.fixed ? `<button class="btn" data-act="unsplit">Убрать ${par.split === 'h' ? 'полку' : 'перегородку'}</button>` : ''}<button class="btn main" data-act="zdone">Готово</button></div>
       <div class="note">Каждая полка, ящик, штанга, сушка и корзина сразу попадают в цену.</div>`;
@@ -375,6 +437,7 @@ function openSheet(name, keep) {
 }
 $('sheetBody').onclick = e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (ITEMS[k.kind] && itemClick(d)) return;
   if (d.plinth) { k.options = { ...k.options, plinth: d.plinth }; refresh(); return; }
   if (d.upper) { k.options.upper = d.upper; const ce = $('sheetBody').querySelector('input[data-k=ceiling]');
     if (ce) k.room.ceiling = Math.max(2400, Math.min(3200, Math.round(+ce.value || k.room.ceiling))); refresh(); openSheet('walls', true); return; }
@@ -441,20 +504,113 @@ if (q.get('fill') === '1') { setFill(true); if (q.get('zone')) { const [mi, p] =
 if (q.get('sheet') === 'list') { applyInsets(); ks.setView('entry', true); await openList(); }
 else if (q.get('sheet')) { if (MULTI) setTimeout(() => window.__cfgDone.then(() => { refresh({ rebuild: false }); openSheet(q.get('sheet')); }), 0); else openSheet(q.get('sheet')); }
 applyInsets(); ks.setView('entry', true);
+// ---------- действия шкафа-купе ----------
+const SETS = { rod: hIn => ({ split: 'h', pos: Math.max(300, hIn - 450), a: { fill: 'rod' }, b: { fill: null } }),
+  shelves: hIn => { let n = { fill: null }; const top = Math.max(300, hIn - 450); for (let y = Math.floor((top - 200) / 350); y >= 1; y--) n = { split: 'h', pos: 350, a: { fill: null }, b: n }; return { split: 'h', pos: top, a: n, b: { fill: null } }; },
+  drawers: hIn => ({ split: 'h', pos: Math.max(300, hIn - 450), a: { split: 'h', pos: 400, a: { fill: 'drawer' }, b: { split: 'h', pos: 380, a: { fill: 'rod' }, b: { fill: null } } }, b: { fill: null } }),
+  shoes: hIn => ({ split: 'h', pos: Math.max(300, hIn - 450), a: { split: 'h', pos: 300, a: { fill: 'shoes' }, b: { fill: 'rod' } }, b: { fill: null } }) };
+// действия шторок: перегородка и гардеробная — свои, общие (двери, секции, корпус, смена изделия) — у купе
+function itemClick(d) {
+  if (k.kind === 'kupe') return kupeClick(d);
+  const it = k.item, done = (sheet, keep = true) => { kSync(); refresh(); if (sheet) openSheet(sheet, keep); return true; };
+  if (k.kind === 'peregorodka') {
+    if (d.ptrack) { it.track = d.ptrack; return done('shape'); }
+    if (d.pside) { it.side = d.pside; return done('shape'); }
+    if (d.pfixed !== undefined) { it.fixed = +d.pfixed; return done('shape'); }
+    if (d.pn) { setPanels(it, +d.pn, kupeDecor()); return done('walls'); }
+    if (d.kdoors) { setPanels(it, +d.kdoors, kupeDecor()); kupeSel = { door: 0, part: 0 }; return done('door'); }
+    if (d.act === 'pApply') { const v = key => +($('sheetBody').querySelector(`input[data-pdim="${key}"]`) || {}).value;
+      const w = Math.max(900, Math.min(6000, Math.round(v('w') || it.w))), wc = w !== it.w; it.w = w; it.h = Math.max(1800, Math.min(Math.min(3200, k.room.ceiling), Math.round(v('h') || it.h)));
+      if (wc) setPanels(it, autoPanels(w), kupeDecor()); ks.viewSet = false; closeSheet(); return done(null); }
+    if (d.ksec !== undefined || d.kset || d.kcorpus) return false;
+    return kupeClick(d);   // деление и заполнение полотна, профиль, смена изделия
+  }
+  if (k.kind === 'garderob') {
+    if (d.gshape) { it.shape = d.gshape; it.sections = []; for (const w of GAR.walls[it.shape]) it.sections.push(...garAutoWall(it, w)); ks.viewSet = false; return done('shape'); }
+    if (d.act === 'gApply') { $('sheetBody').querySelectorAll('input[data-gwall]').forEach(i => { it.walls[i.dataset.gwall] = Math.max(900, Math.min(6000, Math.round(+i.value || it.walls[i.dataset.gwall]))); });
+      const v = key => +($('sheetBody').querySelector(`input[data-gdim="${key}"]`) || {}).value;
+      it.h = Math.max(1800, Math.min(Math.min(3200, k.room.ceiling), Math.round(v('h') || it.h))); it.d = Math.max(300, Math.min(700, Math.round(v('d') || it.d)));
+      it.sections = []; for (const w of GAR.walls[it.shape]) it.sections.push(...garAutoWall(it, w)); ks.viewSet = false; closeSheet(); return done(null); }
+    if (d.gauto) { it.sections = [...it.sections.filter(s => s.wall !== d.gauto), ...garAutoWall(it, d.gauto)]; return done('modules'); }
+    if (d.gadd) { const ws = it.sections.filter(s => s.wall === d.gadd); it.sections.push({ wall: d.gadd, w: 600, inner: garPreset('shelves', it.h - it.plinth - 32) }); void ws; return done('modules'); }
+    if (d.gdel) { const i = it.sections.map(s => s.wall).lastIndexOf(d.gdel); if (i >= 0 && it.sections.filter(s => s.wall === d.gdel).length > 1) it.sections.splice(i, 1); return done('modules'); }
+    if (d.gset) { const s = it.sections[secSel]; if (s) s.inner = garPreset(d.gset, it.h - it.plinth - 32); return done('section'); }
+    if (d.kdoors || d.ktpl || d.kfill || d.kprof) return false;
+    return kupeClick(d);   // ширина секции, цвет ЛДСП, смена изделия
+  }
+  return false;
+}
+function kupeClick(d) {
+  const it = k.item, done = (sheet, keep = true) => { kSync(); refresh(); if (sheet) openSheet(sheet, keep); return true; };
+  const ins = () => it.doors.list[kupeSel.door] || it.doors.list[0];
+  if (d.kmount) { it.mount = d.kmount; it.sides = d.kmount === 'niche' ? { L: 'wall', R: 'wall' } : d.kmount === 'corner' ? { L: 'wall', R: 'panel' } : { L: 'panel', R: 'panel' };
+    it.top = d.kmount === 'free' ? 'roof' : 'ceiling'; if (d.kmount === 'free') it.h = Math.min(it.h, k.room.ceiling - 100); setSections(it, it.sections.length); ks.viewSet = false; return done('shape'); }
+  if (d.ktop) { it.top = d.ktop; setSections(it, it.sections.length); return done('walls'); }
+  if (d.kside) { it.sides[d.kside] = it.sides[d.kside] === 'wall' ? 'panel' : 'wall'; setSections(it, it.sections.length); return done('walls'); }
+  if (d.kplinth !== undefined) { it.plinth = +d.kplinth; return done('walls'); }
+  if (d.act === 'kApply') { const v = key => +($('sheetBody').querySelector(`input[data-kdim="${key}"]`) || {}).value;
+    const w = Math.max(900, Math.min(4800, Math.round(v('w') || it.w))), h = Math.max(1800, Math.min(3200, Math.round(v('h') || it.h))), dd = Math.max(400, Math.min(800, Math.round(v('d') || it.d)));
+    const wChanged = w !== it.w; it.w = w; it.h = h; it.d = dd;
+    const fm = key => { const x = Math.round(v(key) || 0); return x >= 10 ? Math.min(50, x) : 0; };
+    it.fill = { L: it.sides.L === 'wall' ? fm('fL') : 0, R: it.sides.R === 'wall' ? fm('fR') : 0 };
+    if (wChanged) { setDoors(it, autoDoors(w), kupeDecor()); setSections(it, it.doors.n); } else setSections(it, it.sections.length);
+    ks.viewSet = false; closeSheet(); return done(null); }
+  if (d.ksec !== undefined && d.kw) { const s = it.sections[+d.ksec]; s.w = Math.max(300, Math.min(1500, s.w + 50 * +d.kw)); return done(sheetName); }
+  if (d.act === 'kSecAdd') { if (it.sections.length < 8) setSections(it, it.sections.length + 1); return done('modules'); }
+  if (d.act === 'kSecDel') { if (it.sections.length > 1) { it.sections.pop(); setSections(it, it.sections.length); } return done('modules'); }
+  if (d.act === 'kSecEven') { setSections(it, it.sections.length); return done('modules'); }
+  if (d.act === 'kSecAlign') { alignToDoors(it); return done('modules'); }
+  if (d.ksample && SAMPLES[d.ksample]) { k.item = sanitizeKupe(SAMPLES[d.ksample].make(k.room, kupeDecor()), k.room, kupeDecor()); ks.viewSet = false; closeSheet(); return done(null); }
+  if (d.kcorpus) { k.materials = { ...k.materials, corpus: d.kcorpus }; return done('colors'); }
+  if (d.kprof) { it.doors.profile = d.kprof; return done('colors'); }
+  if (d.kdoors) { setDoors(it, +d.kdoors, kupeDecor()); kupeSel = { door: 0, part: 0 }; return done('door'); }
+  if (d.ktpl) { const dr = ins(), old = dr.parts; dr.tpl = d.ktpl; dr.parts = KUPE.tpls[d.ktpl].map((f, j) => ({ f, fill: (old[j] || old[0]).fill })); kupeSel.part = 0; return done('door'); }
+  if (d.kpart !== undefined) { kupeSel.part = +d.kpart; openSheet('door', true); render2d(); return true; }
+  if (d.kfill) { const dr = ins(); dr.parts[Math.min(kupeSel.part, dr.parts.length - 1)].fill = d.kfill; return done('door'); }
+  if (d.act === 'kFillAll') { const dr = ins(); it.doors.list = it.doors.list.map(() => ({ tpl: dr.tpl, parts: dr.parts.map(p => ({ ...p })) })); return done('door'); }
+  if (d.kset) { const L = lay.modules[secSel]; if (L) { it.sections[secSel].inner = SETS[d.kset](L.h - KUPE.T); } return done('section'); }
+  if (d.act === 'pickKind') { closeSheet(); showPlates(); return true; }
+  return false;
+}
+// ---------- выбор изделия (плитки) и «мой проект на этом телефоне» ----------
+var saveT = 0;
+function saveLast() { clearTimeout(saveT); if (!kindChosen) return; saveT = setTimeout(async () => { try {
+  const sum = ITEMS[k.kind] ? ITEMS[k.kind].sum(k.item) : `Кухня · ${SHAPES[k.shape]} · ${k.room.walls.A}`;
+  localStorage.setItem('w24-kons-last', JSON.stringify({ t: Date.now(), sum, p: await pack(projectState()) })); } catch { } }, 1500); }
+function showPlates() {
+  const el = $('plates'); let last = null; try { last = JSON.parse(localStorage.getItem('w24-kons-last') || 'null'); } catch { }
+  const tiles = [['kitchen', 'Кухня', 'прямая, Г, П, остров', '<rect x="8" y="10" width="44" height="9" rx="1"/><rect x="8" y="24" width="44" height="18" rx="1"/><path d="M22 24v18M37 24v18"/>'],
+    ['kupe', 'Шкаф-купе', 'в нишу или у стены', '<rect x="14" y="8" width="32" height="38" rx="1"/><path d="M30 8v38M19 16l6-6M19 22l9-9"/>'],
+    ['', 'Распашной шкаф', 'скоро', '<rect x="12" y="8" width="36" height="38" rx="1"/><path d="M12 14h36M24 14v32M36 14v32"/>'],
+    ['peregorodka', 'Перегородка-купе', 'межкомнатная, в проём', '<path d="M8 8h44M8 46h44M14 8v38M26 8v38M38 8v38"/>'],
+    ['garderob', 'Гардеробная', 'линия, угол Г, П', '<path d="M10 8v38M50 8v38M10 22h14M24 8v38M36 8v38M36 30h14"/>'],
+    ['', 'Стеллаж', 'скоро', '<rect x="12" y="8" width="36" height="38"/><path d="M24 8v38M36 8v38M12 21h36M12 33h36"/>']];
+  el.innerHTML = `<div class="pl-in"><div class="pl-firm">${esc(k.firm && k.firm.name ? k.firm.name + ' · конструктор' : 'Конструктор мебели')}</div><h1>Что будем собирать?</h1><p>Размеры, цвета и цена — на следующих шагах. Можно сменить потом.</p>
+    <div class="pl-grid">${tiles.map(([kind, n, sub, ic]) => `<button class="pl-tile" ${kind ? `data-kind="${kind}"` : 'disabled'}><svg viewBox="0 0 60 54" fill="none" stroke="currentColor" stroke-width="2.4">${ic}</svg><b>${n}</b><span>${sub}</span></button>`).join('')}</div>
+    ${last && last.p ? `<div class="pl-sec">Продолжить</div><button class="pl-last" data-last="1"><span class="pl-ic"></span><span><b>Мой проект на этом телефоне</b><small>${esc(last.sum || '')}</small></span><i>›</i></button>` : ''}</div>`;
+  el.hidden = false; ks.paused = true;   // пока выбирают изделие — 3D не рисуем (бережём телефон)
+  el.onclick = e => { const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.last) { location.hash = 'p=' + last.p; location.reload(); return; }
+    if (!b.dataset.kind) return;
+    kindChosen = true; el.hidden = true; ks.paused = view !== '3d';
+    if (b.dataset.kind !== k.kind) { if (ITEMS[b.dataset.kind]) initKind(b.dataset.kind); else { location.search = location.search.replace(/([?&])kind=[^&]*/, '$1') + (location.search ? '&' : '?') + 'kind=kitchen'; return; } ks.viewSet = false; selRef = null; refresh(); }
+    saveLast(); };
+}
+if (q.get('km') === 'inside') wallMode = 'inside';
+if (!kindChosen) showPlates();
 window.__k = { k, lay: () => lay, price: () => price, ks, shareUrl, cfg: CFG };
 // ---------- «Отправить мастеру» → leadSend с полем kons ----------
 function dev() { const key = 'w24-dev'; let v = ''; try { v = localStorage.getItem(key) || ''; if (!v) { v = 'd' + Math.random().toString(36).slice(2, 12) + Date.now().toString(36); localStorage.setItem(key, v); } } catch { v = 'd' + Math.random().toString(36).slice(2, 14); } return v; }
 // текст согласия — тот же, что на странице заявки /z/ (утверждён Кириллом 30.11)
 function consentText() { if (MULTI) return CFG && CFG.consent && typeof CFG.consent.text === 'string' ? CFG.consent.text.slice(0, 3000) : 'Текст согласия загружается — попробуйте чуть позже.'; return consentText1(); }
 function consentText1() { const I = k.firm || {}, n = I.name || 'компания'; return 'Нажимая «Отправить», я соглашаюсь, что ' + n + (I.inn ? ', ИНН ' + I.inn : '') + (I.addr ? ', адрес ' + I.addr : '') + ' получит мои имя, телефон, фото и описание заказа и использует их только чтобы связаться со мной и рассчитать заказ. Данные не передаются другим. Отозвать согласие — по телефону фирмы' + (I.phone ? ' ' + I.phone : '') + '.'; }
-const ERR_MULTI = { dev: 'Не удалось определить устройство — обновите страницу и попробуйте ещё раз.', phone: 'Проверьте номер телефона — он похож на ненастоящий.', tok: 'Страница устарела — обновили данные, нажмите «Отправить» ещё раз.', consent_draft: 'Скоро: отправка нескольким фирмам.', city: 'Выберите город ещё раз — список обновился.', nofirms: 'В вашем городе сейчас нет фирм, принимающих заявки.', consent: 'Нужно согласие на обработку данных.', empty: 'Заполните имя и телефон.', kons: 'Проект не прочитался — обновите страницу и попробуйте ещё раз.', off: 'Сейчас заявки не принимаются — попробуйте позже.', often: 'Слишком много заявок с этого телефона или устройства за сутки.' };
+const ERR_MULTI = { consent_draft: 'Скоро: отправка нескольким фирмам — текст согласия ещё утверждается.', city: 'Выберите город ещё раз — список обновился.', nofirms: 'В вашем городе сейчас нет фирм, принимающих заявки.', consent: 'Нужно согласие на обработку данных.', empty: 'Заполните имя и телефон.', kons: 'Проект не прочитался — обновите страницу и попробуйте ещё раз.', off: 'Сейчас заявки не принимаются — попробуйте позже.', often: 'Слишком много заявок с этого телефона или устройства за сутки.' };
 let SENT_N = 0;
 const ERR = { often: 'Слишком много заявок с этого телефона или устройства за сутки. Позвоните в компанию.', big: 'Проект получился слишком большим — уберите часть наполнения и попробуйте ещё раз.', consent: 'Нужно согласие на обработку данных.', empty: 'Заполните имя и телефон.', link: 'Ссылка не работает — позвоните в компанию.', lic: 'Компания сейчас не принимает заявки через эту страницу — позвоните им.', save: 'Не получилось сохранить — попробуйте чуть позже.' };
 $('sheetBody').addEventListener('click', e => { if (e.target.id === 'sConsLink') { e.preventDefault(); const t = $('sConsText'); t.textContent = consentText(); t.hidden = !t.hidden; } });
 let SENDING = false;
 $('sheetBody').addEventListener('submit', async e => {
   if (e.target.id !== 'sendForm') return; e.preventDefault(); if (SENDING) return;
-  if (MULTI && CFG && CFG.consent && CFG.consent.draft === true) return;
   const err = t => { const x = $('sErr'); x.hidden = !t; x.textContent = t || ''; };
   const nm = $('sNm').value.trim(), tel = $('sTel').value.trim(); err('');
   if (!nm) { err('Напишите, как к вам обращаться.'); $('sNm').focus(); return; }
@@ -466,17 +622,17 @@ $('sheetBody').addEventListener('submit', async e => {
   // строки расчёта для пробной сметы фирмы (цена — клиентская из konsCfg; цен не показывают — без цены)
   const r2 = x => Math.round(x * 100) / 100;
   let lines = price && !price.multi ? [...price.lines.map(l => ({ g: l.g, name: l.name, qty: r2(l.qty), unit: l.u, price: l.price })), ...price.missingLines]
-    : computePrice(k, lay, ONE_P, decors).lines.filter(l => l.g !== 'work').map(l => ({ g: l.g, name: l.name, qty: r2(l.qty), unit: l.u }));
+    : (r => [...r.lines.filter(l => l.g !== 'work').map(l => ({ g: l.g, name: l.name, qty: r2(l.qty), unit: l.u })), ...r.missingLines])(ITEMS[k.kind] ? ITEMS[k.kind].price(k, lay, ONE_P, decors) : computePrice(k, lay, ONE_P, decors));
   lines = lines.slice(0, 200).map(l => ({ ...l, name: String(l.name).slice(0, 120) }));
   if (JSON.stringify({ project, lines }).length > 20000) lines = undefined;
   SENDING = true; const go = $('sGo'); go.disabled = true; go.textContent = 'Готовим лист…';
   try {
     const sheet = await makeSheetJpeg({ k, lay, price, decors, ks }, 600 * 1024);
     go.textContent = 'Отправляю…';
-    const ws = wallsOf(k), W = k.room.walls;
-    const body = { action: MULTI ? 'leadSendMulti' : 'leadSend', ...(FIRM ? { firm: FIRM } : {}), ...(MULTI ? { city: cityKey(), consentV: CFG.consent.v, tok: TOK } : {}), name: nm, phone: tel, kind: 'Кухня',
-      size: SHAPES[k.shape] + ' · ' + ws.filter(w => w !== 'I').map(w => W[w]).join(' × ') + ' мм',
-      budget: price ? `${price.ot}–${price.do}` : '', text: '3D-проект из конструктора № ' + k.project.no + ' (модулей: ' + k.modules.length + ')',
+    const ws = wallsOf(k), W = k.room.walls, I = ITEMS[k.kind];
+    const body = { action: MULTI ? 'leadSendMulti' : 'leadSend', ...(FIRM ? { firm: FIRM } : {}), ...(MULTI ? { city: cityKey(), consentV: CFG.consent.v, tok: TOK } : {}), name: nm, phone: tel, kind: I ? I.leadKind : 'Кухня',   // вид заявки — из списка сервера (Кухня/Шкаф/Гардероб/Другое)
+      size: I ? I.listSub(k.item) : SHAPES[k.shape] + ' · ' + ws.filter(w => w !== 'I').map(w => W[w]).join(' × ') + ' мм',
+      budget: price ? `${price.ot}–${price.do}` : '', text: '3D-проект из конструктора № ' + k.project.no + (I ? ' (' + I.name.toLowerCase() + ')' : ' (модулей: ' + k.modules.length + ')'),
       photos: [], sketch: '', consent: true, site: $('sSite').value, dev: dev(),
       kons: { v: 1, project, priceFrom: price ? price.ot : null, priceTo: price ? price.do : null, ...(lines ? { lines } : {}), sheetPng: sheet, link: await shareUrl() } };
     const j = await fetch(URLS, { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
@@ -492,7 +648,7 @@ $('sheetBody').addEventListener('submit', async e => {
 async function refreshTok() { if (!MULTI || !URLS || !CITY) return; try { const j = await fetch(api('action=konsCfgCity&city=' + encodeURIComponent(cityKey())), { cache: 'no-cache' }).then(r => r.json()); if (j && j.ok) TOK = String(j.tok || ''); } catch { } }
 // ---------- свежий ответ фирмы (stale-while-revalidate) ----------
 function applyCfg() {
-  deriveCfg(); setFirm(); pickMaterials(); ks.decors = decors; refresh();
+  deriveCfg(); setFirm(); pickMaterials(); fixKupeDecors(); ks.decors = decors; refresh();
   if (sheetName === 'colors' || sheetName === 'send') openSheet(sheetName, true);
 }
 async function loadCfg() {

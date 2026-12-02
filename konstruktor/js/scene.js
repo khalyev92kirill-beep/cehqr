@@ -12,7 +12,7 @@ import { RenderPass } from './vendor/jsm/postprocessing/RenderPass.js';
 import { GTAOPass } from './vendor/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from './vendor/jsm/postprocessing/OutputPass.js';
 import { mergeGeometries } from './vendor/jsm/utils/BufferGeometryUtils.js';
-import { buildKupe, kupeDims, kupeCallouts } from './items/kupe3d.js';   // шкаф-купе — свой строитель в той же сцене
+import { ITEMS } from './items/index.js';   // шкафы, перегородки, гардеробные — свои строители в той же сцене
 import { wallsOf, hasWall, runOf, roomOf, islandPos, toWorld } from './model.js';
 
 const MM = 0.001;
@@ -178,13 +178,13 @@ export class KitchenScene {
   async build(k, layout) {
     while (!this.baseReady) await new Promise(r => setTimeout(r, 30));
     const M = k.materials;
-    const extra = k.kind === 'kupe' && k.item ? [k.item.doors.profile, ...k.item.doors.list.flatMap(d => d.parts.map(p => p.fill))] : [];
+    const extra = ITEMS[k.kind] && k.item ? ITEMS[k.kind].decorIds(k.item) : [];
     await Promise.all([M.facadeLow, M.facadeUp, M.corpus, M.top, M.apron, ...extra].map(id => this.ensureDecor(id)));
     this.k = k; this.lay = layout; this.room = roomOf(k);
     if (this.world) this.disposeWorld();
     this.world = new THREE.Group(); this.scene.add(this.world);
     this.openables = []; this.gapPlanes = []; this.modRoots = {}; this.shell = []; this.fronts = []; this.zonePicks = []; this.zoneLabels = [];
-    this.buildRoom(); if (k.kind === 'kupe') buildKupe(this); else this.buildKitchen(); this.mergeStatic(); this.buildLights();
+    this.buildRoom(); if (ITEMS[k.kind]) ITEMS[k.kind].build(this); else this.buildKitchen(); this.mergeStatic(); this.buildLights();
     this.dims = this.buildDims(); this.dims.visible = !!this.dimsOn; this.world.add(this.dims);
     this.applyOpen(); this.setSelected(this.selected); this.frameN = 0;
     if (this.fillMode) { this.setFillMode(true); if (this.zoneSel) this.setZoneSel(this.zoneSel); }
@@ -738,7 +738,7 @@ export class KitchenScene {
       const div = document.createElement('div'); div.className = 'dim'; div.textContent = label;
       const o = new CSS2DObject(div); o.position.copy(a).add(b).multiplyScalar(0.5); grp.add(o); this.dimLabels.push({ o, prio, label });
     };
-    if (k.kind === 'kupe') { kupeDims(this, seg); return grp; }
+    if (ITEMS[k.kind]) { ITEMS[k.kind].dims(this, seg); return grp; }
     const P = (wall, a, y, z) => toWorld(k, wall, a, y, z);
     for (const m of this.lay.modules) {
       // верхние до потолка — ширины подписываем под шкафами
@@ -757,7 +757,7 @@ export class KitchenScene {
 
   // ---------- кадры для «Листа для клиента» ----------
   calloutAnchors(open, names) {
-    if (this.k.kind === 'kupe') return kupeCallouts(this, open);
+    if (ITEMS[this.k.kind]) return ITEMS[this.k.kind].callouts(this, open);
     const k = this.k, S = k.sizes, out = [], seen = new Set();
     const add = (key, text, wall, a, y, z) => { if (seen.has(key)) return; seen.add(key); out.push({ text, p: new THREE.Vector3(...toWorld(k, wall, a, y, z)).multiplyScalar(MM) }); };
     const topY = S.plinth + S.lowH + S.top;

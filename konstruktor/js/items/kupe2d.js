@@ -29,7 +29,7 @@ export function renderKupeWall(svg, k, lay, decors, { mode = 'doors', sel = null
         const dd = decors[p.fill] || {};
         if (dd.insert === 'mirror' || dd.insert === 'glass' || dd.insert === 'mirror_dark') { const cx = dr.x + dr.w / 2, cy = Y(dr.y0 + p.y + p.h / 2); el('line', { x1: cx - 90, y1: cy + 160, x2: cx + 40, y2: cy - 160, stroke: '#fff', 'stroke-width': 14, 'pointer-events': 'none' }, g); }
       }
-      text(svg, dr.x + dr.w / 2, H + 90, `Дверь ${dr.i + 1}${dr.track ? ' · перед.' : ''}`, 80, { class: 'mw' });
+      text(svg, dr.x + dr.w / 2, H + 90, `${k.kind === 'peregorodka' ? 'Полотно' : 'Дверь'} ${dr.i + 1}${dr.track ? ' · перед.' : ''}`, 80, { class: 'mw' });
     }
   } else {
     // внутри: секции, полки, перегородки, наполнение; нажатие — зона

@@ -49,6 +49,9 @@ export function buildKupe(sc) {
     if (L.idx > 0) shell(sc.box(root, T, h - T, dIn, corpus, 0, y0 + T, 0));       // перегородка слева от секции
     if (L.inner) sc.buildInner(root, L, dIn, corpus);
   }
+  // доборы в нише — планки в цвет корпуса от пола до верха
+  for (const [fw, fx] of [[lay.inner.fL, x0], [lay.inner.fR, x0 + W - lay.inner.fR * MM]]) if (fw) { const w = fw * MM;
+    sc.box(g, w, H, 0.018, corpus, fx, 0, D - 0.018); sc.box(g, 0.016, H, 0.08, corpus, fw === lay.inner.fL ? fx + w - 0.016 : fx, 0, D - 0.098); }
   // рельсы: верхний (у потолка/крыши) и нижний (на полу)
   sc.box(g, W, 0.012, 0.09, M.brushed, x0, H - 0.012 - (it.top === 'roof' ? T : 0), dIn + 0.005);
   sc.box(g, W, 0.006, 0.09, M.brushed, x0, 0.0, dIn + 0.005);

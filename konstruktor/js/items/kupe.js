@@ -15,6 +15,7 @@ export const KUPE = {
 const clampN = (v, lo, hi, def) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def; };
 const ID = v => typeof v === 'string' && /^[A-Za-z0-9_:.-]{1,80}$/.test(v) ? v : '';
 
+const fillMM = v => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 10 ? Math.min(50, n) : 0; };   // добор: нет или 10–50 мм
 export const autoDoors = w => w < 1800 ? 2 : w < 2700 ? 3 : 4;
 
 // наполнение секции по умолчанию: штанга / полки / ящики снизу — по очереди
@@ -52,9 +53,9 @@ export function setSections(it, n) {
 }
 // внутренние размеры: ширина между боковинами, высота от дна до верха
 export function inner(it) {
-  const T = KUPE.T, tL = it.sides.L === 'panel' ? T : 0, tR = it.sides.R === 'panel' ? T : 0;
+  const T = KUPE.T, fl = it.fill || { L: 0, R: 0 }, tL = (it.sides.L === 'panel' ? T : 0) + (fl.L || 0), tR = (it.sides.R === 'panel' ? T : 0) + (fl.R || 0);
   const yBot = it.plinth + T, yTop = it.top === 'roof' ? it.h - T : it.h;
-  return { tL, tR, wIn: it.w - tL - tR, yBot, yTop, hIn: yTop - yBot, dIn: it.d - KUPE.TRACK };
+  return { tL, tR, fL: fl.L || 0, fR: fl.R || 0, wIn: it.w - tL - tR, yBot, yTop, hIn: yTop - yBot, dIn: it.d - KUPE.TRACK };
 }
 
 // ---------- проверка проекта из ссылки ----------
@@ -66,6 +67,7 @@ export function sanitizeKupe(src, room, decor) {
     w: clampN(src.w, 900, 4800, d0.w), h: clampN(src.h, 1800, 3200, d0.h), d: clampN(src.d, 400, 800, d0.d),
     sides: { L: src.sides && src.sides.L === 'panel' ? 'panel' : 'wall', R: src.sides && src.sides.R === 'panel' ? 'panel' : 'wall' },
     top: src.top === 'roof' ? 'roof' : 'ceiling', plinth: [0, 60, 100].includes(+src.plinth) ? +src.plinth : 60,
+    fill: { L: fillMM(src.fill && src.fill.L), R: fillMM(src.fill && src.fill.R) },
     doors: { n: clampN(src.doors && src.doors.n, 2, 4, d0.doors.n), profile: ID(src.doors && src.doors.profile) || d0.doors.profile, list: [] }, sections: []
   };
   const L = src.doors && Array.isArray(src.doors.list) ? src.doors.list : [];
@@ -97,11 +99,11 @@ export function layoutKupe(k) {
   });
   const used = it.sections.reduce((s, q) => s + q.w, 0) + (it.sections.length - 1) * T;
   // двери купе: ширина с нахлёстом, чередуются на заднем/переднем рельсе
-  const n = it.doors.n, sy = KUPE.sys, dw = Math.round((it.w + (n - 1) * sy.overlap) / n), dh = it.h - sy.hGap;
+  const n = it.doors.n, sy = KUPE.sys, wD = it.w - g.fL - g.fR, dw = Math.round((wD + (n - 1) * sy.overlap) / n), dh = it.h - sy.hGap;
   const doors = it.doors.list.map((dr, i) => {
     const innerH = dh - 2 * sy.profH - (dr.parts.length - 1) * sy.divH; let y = sy.profH;
     const parts = dr.parts.map((p, j) => { const ph = Math.round(innerH * p.f); const o = { j, y, h: ph, fill: p.fill }; y += ph + sy.divH; return o; });
-    return { i, x: i * (dw - sy.overlap), w: dw, h: dh, y0: 10, track: i % 2, parts, tpl: dr.tpl };
+    return { i, x: g.fL + i * (dw - sy.overlap), w: dw, h: dh, y0: 10, track: i % 2, parts, tpl: dr.tpl };
   });
   const warn = dw > sy.maxDoorW ? 'Двери шире 1200 мм — лучше добавить дверь' : dw < sy.minDoorW ? 'Двери уже 450 мм — лучше убрать дверь' : dh > sy.maxDoorH ? 'Двери выше 2750 мм — уточнит мастер' : '';
   const fitPts = [[x0, 0, 0], [x0 + it.w, 0, 0], [x0, it.h, 0], [x0 + it.w, it.h, 0], [x0, 0, it.d], [x0 + it.w, 0, it.d], [x0, it.h, it.d], [x0 + it.w, it.h, it.d]];
@@ -125,6 +127,7 @@ export function priceKupe(k, lay, P, decors) {
   const F = P.furnitura || {}, dIn = g.dIn;
   // корпус: боковины (если не стена), крыша, дно, перегородки, полки, цоколь-планка, короба ящиков
   let body = 0, kromka = 0;
+  if (g.fL || g.fR) { body += it.h * (g.fL + g.fR + 160); kromka += 2 * it.h; }   // доборные планки с загибом
   if (it.sides.L === 'panel') { body += it.h * it.d; kromka += it.h; }
   if (it.sides.R === 'panel') { body += it.h * it.d; kromka += it.h; }
   if (it.top === 'roof') { body += it.w * it.d; kromka += it.w; }
@@ -169,3 +172,22 @@ export function priceKupe(k, lay, P, decors) {
   const total = lines.reduce((s, l) => s + l.sum, 0), rz = P.razbros || { ot: 0.95, do: 1.15 };
   return { lines, missing, missingLines, total, ot: Math.round(total * rz.ot), do: Math.round(total * rz.do), neVhodit: 'подсветка, монтаж ниши (выравнивание стен и потолка)' };
 }
+
+// секции по стыкам дверей: перегородка встаёт за нахлёстом двух дверей
+export function alignToDoors(it) {
+  const g = inner(it), T = KUPE.T, n = it.doors.n, sy = KUPE.sys, wD = it.w - g.fL - g.fR, dw = Math.round((wD + (n - 1) * sy.overlap) / n);
+  const joints = Array.from({ length: n - 1 }, (_, i) => g.fL + (i + 1) * (dw - sy.overlap) + sy.overlap / 2);
+  const old = it.sections; let start = g.tL; const out = [];
+  joints.forEach((j, i) => { out.push({ w: Math.max(300, Math.round(j - T / 2 - start)), inner: old[i] ? old[i].inner : old[0].inner }); start = j + T / 2; });
+  out.push({ w: Math.max(300, Math.round(it.w - g.tR - start)), inner: old[n - 1] ? old[n - 1].inner : old[old.length - 1].inner });
+  it.sections = out;
+}
+// образцы: готовые шкафы для быстрого старта
+export const SAMPLES = {
+  s2: { name: '2 двери: зеркало + ЛДСП', make: (room, dec) => ({ mount: 'niche', w: 1600, h: room.ceiling, d: 600, sides: { L: 'wall', R: 'wall' }, top: 'ceiling', plinth: 60, fill: { L: 0, R: 0 },
+    doors: { n: 2, profile: dec.profile, list: [{ tpl: 'whole', parts: [{ f: 1, fill: dec.ldsp }] }, { tpl: 'whole', parts: [{ f: 1, fill: dec.mirror }] }] } }) },
+  s3: { name: '3 двери', make: (room, dec) => ({ mount: 'niche', w: 2400, h: room.ceiling, d: 600, sides: { L: 'wall', R: 'wall' }, top: 'ceiling', plinth: 60, fill: { L: 0, R: 0 },
+    doors: { n: 3, profile: dec.profile, list: [{ tpl: 'whole', parts: [{ f: 1, fill: dec.ldsp }] }, { tpl: 'three', parts: [{ fill: dec.ldsp }, { fill: dec.mirror }, { fill: dec.ldsp }] }, { tpl: 'whole', parts: [{ f: 1, fill: dec.ldsp }] }] } }) },
+  sn: { name: 'В нишу до потолка', make: (room, dec) => ({ mount: 'niche', w: 2000, h: room.ceiling, d: 650, sides: { L: 'wall', R: 'wall' }, top: 'ceiling', plinth: 0, fill: { L: 30, R: 30 },
+    doors: { n: 2, profile: dec.profile, list: [0, 1].map(() => ({ tpl: 'edges', parts: [{ fill: dec.ldsp }, { fill: dec.mirror }, { fill: dec.ldsp }] })) } }) },
+};
