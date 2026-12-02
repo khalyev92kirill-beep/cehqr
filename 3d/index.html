@@ -6128,8 +6128,29 @@ const r=(S.sup.st[String(o.t3d).toUpperCase()]||{})["@SUM"];if(!r||!r.name)retur
 if(p[0]==="ok")return`<span class="shp-chip ok">материалы: всё есть</span>`;
 const nm=["листы","кромка","фурнитура"],miss=[3,4,5].map((i,k)=>{const[a,n]=String(p[i]||"0/0").split("/").map(Number);return n-a>0?nm[k]+" "+(n-a):"";}).filter(Boolean);
 return`<span class="shp-chip ${p[0]==="bad"?"bad":"warn"}">ждём: ${esc(miss.join(", "))}</span>`;}
+const SV=(function(){
+let n=0,el=null,hideT=0,runT=0,shownRun=false,money=false;const fails=[];
+const MON=/^(shopStage|kassa|zp|receipt|rcp|exp|gift|contr|dlv|sub|lic|des(Paid|KpOk)|sm|smeta|price|wr(Price|Add|Del)|qk|carExp|deal(Pct|Items|Matx)|shopSave|fas|prf|zk|kLive|buyOk|furnOk|specSave|kompl)/;
+function box(){if(el&&el.isConnected)return el;el=document.createElement("div");el.id="w24sv";el.hidden=true;el.setAttribute("role","status");el.setAttribute("aria-live","polite");
+el.style.cssText="position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:2147483000;max-width:92vw;min-height:44px;padding:8px 16px;border-radius:22px;font:600 14px/1.2 system-ui,sans-serif;color:#fff;background:#2b2f36;box-shadow:0 4px 16px rgba(0,0,0,.35);display:flex;align-items:center;gap:10px";
+(document.body||document.documentElement).appendChild(el);return el;}
+function show(txt,kind,btn){const e=box();e.hidden=false;e.style.background=kind==="err"?"#b3261e":kind==="ok"?"#1f7a3a":"#2b2f36";e.textContent=txt;
+if(btn){const b=document.createElement("button");b.type="button";b.textContent=btn;b.setAttribute("data-sv","retry");b.style.cssText="min-height:36px;padding:0 14px;border-radius:18px;border:0;font:inherit;background:#fff;color:#111";b.addEventListener("click",()=>{SV.retry();});e.appendChild(b);}}
+function hideSoon(ms){clearTimeout(hideT);hideT=setTimeout(()=>{if(!n&&!fails.length)box().hidden=true;},ms);}
+const SV={
+begin(action){n++;if(MON.test(String(action||"")))money=true;clearTimeout(hideT);clearTimeout(runT);runT=setTimeout(()=>{if(n>0&&!fails.length){shownRun=true;show(money?"Ждём ответа сервера…":"Сохраняется…","run");}},350);},
+end(ok){n=Math.max(0,n-1);if(n>0)return;clearTimeout(runT);money=false;if(fails.length){show("Не сохранилось: "+fails.length,"err","Повторить");return;}
+if(shownRun){shownRun=false;if(ok){show("Сохранено","ok");hideSoon(1500);}else hideSoon(0);}},
+fail(label,run){if(!fails.some(f=>f.run===run))fails.push({label,run});show("Не сохранилось: "+fails.length,"err","Повторить");},
+async retry(){const L=fails.splice(0);show("Сохраняется…","run");for(const f of L){let ok=false;try{ok=await f.run();}catch(_){}if(!ok&&!fails.some(x=>x.run===f.run))fails.push(f);}
+if(fails.length)show("Не сохранилось: "+fails.length,"err","Повторить");else{show("Сохранено","ok");hideSoon(1500);}},
+count(){return fails.length;}
+};
+try{const st=document.createElement("style");st.textContent=".shp-msg.pend{opacity:.6}.shp-msg.failed{outline:1.5px solid #b3261e;border-radius:12px}";document.head.appendChild(st);}catch(_){}
+return SV;})();
 async function shpPostRaw(body){
-try{const r=await fetch(S.site.stagesUrl,{method:"POST",body:JSON.stringify(Object.assign({pin:shpPin(),who:shpWho()},body))});return await r.json();}catch(_){return null;}
+SV.begin(body&&body.action);
+try{const r=await fetch(S.site.stagesUrl,{method:"POST",body:JSON.stringify(Object.assign({pin:shpPin(),who:shpWho()},body))});const j=await r.json();SV.end(!!(j&&j.ok!==false));return j;}catch(_){SV.end(false);return null;}
 }
 async function shpPost(body){
 const j=await shpPostRaw(body);
@@ -6196,7 +6217,7 @@ if(c.err&&!c.msgs.length)return`<p class="muted shp-sys">Нет связи — �
 if(!c.msgs.length)return`<p class="muted shp-sys">Сообщений пока нет. Напишите первым.</p>`;
 const me=shpWho();
 return c.msgs.map(m=>/^client/.test(m.kind)?`<div class="shp-msg kl"><div class="shp-mh"><b>${esc(m.who||"Клиент")} · клиент</b><span>${esc(shpTime(m.when))}</span></div>${shpSafeLink(m.photo)?`<a class="shp-ph" href="${esc(m.photo)}" target="_blank" rel="noopener"><img src="${esc(shpThumb(m.photo,480))}" alt="Фото от клиента" loading="lazy"></a>`:""}${m.text?`<div class="shp-mt">${shpMtHtml(m.text)}</div>`:""}</div>`:m.kind==="system"?`<div class="shp-sys">${esc(m.text)} · ${esc(m.who||"")} · ${esc(shpTime(m.when))}</div>`
-:`<div class="shp-msg${m.who===me?" me":""}"><div class="shp-mh"><b>${esc(m.who||"")}</b><span>${esc(shpTime(m.when))}</span></div>${shpSafeLink(m.photo)?`<a class="shp-ph" href="${esc(m.photo)}" target="_blank" rel="noopener"><img src="${esc(shpThumb(m.photo,480))}" alt="Фото" loading="lazy"></a>`:""}${m.text?`<div class="shp-mt">${shpMtHtml(m.text)}</div>`:""}</div>`).join("");
+:`<div class="shp-msg${m.who===me?" me":""}${m.pend?" pend":""}${m.failed?" failed":""}"><div class="shp-mh"><b>${esc(m.who||"")}</b><span>${esc(m.pend?"отправляется…":m.failed?"не отправилось":shpTime(m.when))}</span></div>${shpSafeLink(m.photo)?`<a class="shp-ph" href="${esc(m.photo)}" target="_blank" rel="noopener"><img src="${esc(shpThumb(m.photo,480))}" alt="Фото" loading="lazy"></a>`:""}${m.text?`<div class="shp-mt">${shpMtHtml(m.text)}</div>`:""}</div>`).join("");
 }
 function shpDrawMsgs(){const box=document.getElementById("shpMsgs");if(!box)return;const end=box.scrollHeight-box.scrollTop-box.clientHeight<60;
 box.innerHTML=shpMsgsHtml();if(end||!box.dataset.once){box.scrollTop=box.scrollHeight;box.dataset.once="1";}}
@@ -6204,11 +6225,17 @@ async function shpSend(form){
 const ta=form.querySelector("textarea"),text=ta.value.trim(),c=S.shop.chat,fi=form.querySelector('input[type="file"]'),file=fi&&fi.files[0];if((!text&&!file)||!c)return;
 const btn=form.querySelector('[type="submit"]');if(btn.disabled)return;btn.disabled=true;const bt=btn.textContent;if(file)btn.textContent="Отправляю…";
 let photo="";if(file){try{photo=await siteShrink(file);}catch(_){toast("Не получилось открыть фото");btn.disabled=false;btn.textContent=bt;return;}}
-const j=await shpPost(Object.assign({action:"chatSend",chat:c.id,text},photo?{photo}:{}));btn.disabled=false;btn.textContent=bt;
-if(!j)return;
-ta.value="";S.shop.draft[c.id]="";if(fi){fi.value="";shpFileMark(fi);}const o=shpById(c.id);if(o){o.lastAt=j.when;o.lastText=text||"📷 Фото";o.lastWho=shpWho();}
-if(c.id==="general")S.shop.general={lastAt:j.when,lastWho:shpWho()};
-await shpChatPoll();ta.focus();
+const body=Object.assign({action:"chatSend",chat:c.id,text},photo?{photo}:{}),pm={who:shpWho(),text:text||"",photo:"",when:Date.now(),kind:"me",pend:1,failed:0},t0=pm.when;
+c.msgs.push(pm);ta.value="";S.shop.draft[c.id]="";if(fi){fi.value="";shpFileMark(fi);}btn.disabled=false;btn.textContent=bt;shpDrawMsgs();ta.focus();
+const draw=()=>{if(S.shop.chat===c&&shpChatOn())shpDrawMsgs();};
+const run=async()=>{pm.pend=1;pm.failed=0;draw();
+if(c.retryFrom){try{await shpChatPoll();}catch(_){}if(c.msgs.some(x=>x!==pm&&!x.pend&&x.who===pm.who&&x.text===pm.text&&x.when>=t0-5000)){c.msgs=c.msgs.filter(x=>x!==pm);c.retryFrom=0;draw();return true;}}
+const j=await shpPostRaw(body);
+if(!j||!j.ok){pm.pend=0;pm.failed=1;c.retryFrom=1;draw();if(j&&j.error==="pin")shpBadPin();else toast(!j?"Нет связи. Сообщение не отправилось.":(j.msg||"Сообщение не отправилось"));SV.fail("Сообщение",run);return false;}
+c.retryFrom=0;c.msgs=c.msgs.filter(x=>x!==pm);c.msgs.push(Object.assign({},pm,{pend:0,failed:0,when:j.when||pm.when}));c.last=Math.max(c.last,j.when||0);draw();
+const o=shpById(c.id);if(o){o.lastAt=j.when;o.lastText=text||"📷 Фото";o.lastWho=shpWho();}if(c.id==="general")S.shop.general={lastAt:j.when,lastWho:shpWho()};
+shpChatPoll();return true;};
+run();
 }
 function shpChatBox(id,title){
 return`<div class="card shp-chat"><h2>${esc(title)}</h2><div class="shp-msgs" id="shpMsgs" aria-live="polite">${shpMsgsHtml()}</div>
@@ -7884,9 +7911,19 @@ S.shop.rcOpen=false;toast("Чек сохранён: "+shpMoney(+sum)+(debt?" · 
 if(f.id==="shpForm"){ev.preventDefault();const o=shpFormRead(f);if(!o.client){toast("Впишите клиента");return;}
 const btn=f.querySelector('[type="submit"]');btn.disabled=true;btn.textContent="Сохраняю…";
 if(o.id){try{o.only=shpFormOnly(f);}catch(_){}}
+const SAFE={client:1,kind:1,desc:1,address:1,deadline:1,zamerDate:1,montazhDate:1,t3d:1,link:1,notes:1,phone:1},cur=o.id?shpById(o.id):null;
+if(cur&&o.only&&o.only.length&&o.only.every(k=>SAFE[k])){
+const prev={},patch={};o.only.forEach(k=>{prev[k]=cur[k];patch[k]=o[k];});const id=cur.id;S.shop.edit=null;let first=true;
+const run=async()=>{Object.assign(cur,patch);try{if(typeof dkPendSet==="function")dkPendSet(id,patch);}catch(_){}if(first){first=false;shpGo("order",id);}else{try{shpRenderKeep();}catch(_){}}
+const j=await shpPost({action:"shopSave",order:o});try{if(typeof dkPendDel==="function")dkPendDel(id);}catch(_){}
+if(!j){Object.assign(cur,prev);try{shpRenderKeep();}catch(_){}SV.fail("Правка сделки",run);return false;}
+toast("Сохранено");shpLoad(true).then(()=>{try{if(S.view==="shop"&&S.shop.mode==="order"&&S.shop.cur===id&&!document.querySelector(".modal"))shpRenderKeep();}catch(_){}});return true;};
+run();return;}
 const j=await shpPost({action:"shopSave",order:o});if(!j){btn.disabled=false;btn.textContent="Сохранить";return;}
 toast(o.id?"Сохранено":"Заказ № "+j.num+" создан");S.shop.edit=null;
-await shpLoad(true);if(!shpById(j.id))S.shop.orders.push(Object.assign({},o,{id:j.id,num:j.num}));shpGo("order",j.id);}
+if(o.id){await shpLoad(true);if(!shpById(j.id))S.shop.orders.push(Object.assign({},o,{id:j.id,num:j.num}));shpGo("order",j.id);}
+else{if(!shpById(j.id))S.shop.orders.push(Object.assign({},o,{id:j.id,num:j.num}));shpGo("order",j.id);shpLoad(true).then(()=>{try{if(S.view==="shop"&&S.shop.mode==="order"&&S.shop.cur===j.id&&!document.querySelector(".modal"))shpRenderKeep();}catch(_){}});}
+}
 },true);
 document.addEventListener("click",ev=>{const b=ev.target.closest&&ev.target.closest('[data-act="order"]');if(b)S.backShop=b.dataset.from==="shop";},true);
 if(VTX){
@@ -24134,7 +24171,7 @@ document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest
 (function(){const st=document.createElement("style");st.textContent=`.cpd-ov .cpd-r{fill:#DCEBFF;stroke:#0A84FF;stroke-width:2.5;filter:drop-shadow(0 6px 10px rgba(0,0,0,.35))}.cpd-ov[data-st="bad"] .cpd-r{fill:#FFE3E0;stroke:#FF453A}.cpd-ov[data-st="move"] .cpd-r{fill:#E3F8E9;stroke:#30D158}.cpd-ov .cpd-t{fill:#000;font-weight:700;font-family:system-ui,sans-serif}
 html.cpd-on,html.cpd-on body{overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none}.cpd-note{margin:4px 0}`;document.head.appendChild(st);})();
 const CHK_ON=false;
-const CHK_BUILD="bedc0d1bb5";
+const CHK_BUILD="a622e84cde";
 const CHK_LS="cehqr-chk-sent";
 const CHK={done:{},last:null,run:false};
 function chkSent(){try{return JSON.parse(localStorage.getItem(CHK_LS)||"{}")||{};}catch(_){return{};}}
@@ -31756,7 +31793,7 @@ return"Технолог 3D · "+({orders:"заказы",order:"заказ",part:
 function otzDev(){const w=Math.round(Math.min(window.innerWidth,(screen&&screen.width)||9999)),ua=navigator.userAgent||"";
 const os=/iPhone|iPad/.test(ua)?"iPhone":/Android/.test(ua)?"Android":/Windows/.test(ua)?"Windows":/Mac OS/.test(ua)?"Mac":"";
 return(w<900?"телефон":"компьютер")+(os?" ("+os+")":"")+", ширина "+w+(window.matchMedia&&matchMedia("(display-mode: standalone)").matches?", как приложение":"");}
-function otzVer(){const b="bedc0d1bb5";return/^__/.test(b)?"стенд":b;}
+function otzVer(){const b="a622e84cde";return/^__/.test(b)?"стенд":b;}
 function otzDet(){return{view:otzView(),role:otzRole(),ver:otzVer(),dev:otzDev()};}
 function otzCss(){if(OTZ.css&&Date.now()-OTZ.cssAt<120000)return OTZ.css;let css="";for(const sh of Array.from(document.styleSheets)){try{for(const r of Array.from(sh.cssRules||[]))css+=r.cssText+"\n";}catch(_){}}
 OTZ.css=css.replace(/:root\b/g,"html").replace(/@font-face\s*\{[^}]*\}/g,"");OTZ.cssAt=Date.now();return OTZ.css;}
@@ -48930,7 +48967,7 @@ document.body.appendChild(m);
 });
 })();
 (function(){
-const BUILD="bedc0d1bb5";/*cehqr-build*/
+const BUILD="a622e84cde";/*cehqr-build*/
 try{const u=new URL(location.href);if(u.searchParams.has("v")){u.searchParams.delete("v");history.replaceState(history.state,"",u.pathname+u.search+u.hash);}}catch(_){}
 window.__w24VerWait=0;
 if(/^__/.test(BUILD))return;
@@ -49005,7 +49042,7 @@ navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.type===
 <script>
 (function(){
 if(window.__w24obnov)return;window.__w24obnov=1;
-const BUILD="bedc0d1bb5";/*cehqr-build*/
+const BUILD="a622e84cde";/*cehqr-build*/
 const SEEN="w24-upd-seen",CACHE="w24-upd-cache";
 const ls={get(k){try{return localStorage.getItem(k);}catch(_){return null;}},set(k,v){try{localStorage.setItem(k,v);}catch(_){}}};
 const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
