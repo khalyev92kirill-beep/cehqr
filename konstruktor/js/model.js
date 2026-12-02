@@ -5,16 +5,20 @@
 
 export const TYPE_NAMES = {
   corner: 'Угловой', sink: 'Мойка', oven: 'Под духовку', drawers: 'Ящики', door: 'Тумба', tall: 'Пенал',
-  corner_up: 'Угловой', door_up: 'Шкаф', dryer: 'Сушка', hood: 'Вытяжка'
+  corner_up: 'Угловой', door_up: 'Шкаф', dryer: 'Сушка', hood: 'Вытяжка', col_fridge: 'Колонна: холодильник', col_oven: 'Колонна: духовка+СВЧ'
 };
 export const ROW_TYPES = {
-  low: ['door', 'drawers', 'sink', 'oven', 'corner', 'tall'],
+  low: ['door', 'drawers', 'sink', 'oven', 'corner', 'tall', 'col_fridge', 'col_oven'],
   up: ['door_up', 'dryer', 'hood', 'corner_up'],
   island: ['door', 'drawers', 'sink', 'oven']
 };
 export const SHAPES = { straight: 'Прямая', L: 'Угловая (Г)', U: 'П-образная', island: 'С островом' };
 export const WALL_NAMES = { A: 'Стена 1', B: 'Стена 2', C: 'Стена 3', I: 'Остров' };
 export const WIDTH = { min: 150, max: 1200, step: 50 };
+// колонны до верха ряда: пенал, под холодильник, под духовку+СВЧ
+export const isTall = t => t === 'tall' || t === 'col_fridge' || t === 'col_oven';
+// планка 50 мм у угла: соседний ряд начинается не вплотную к угловому модулю, чтобы ручки не бились
+export const FILLER = 50;
 
 // какие стены есть у формы
 export function wallsOf(k) {
@@ -28,7 +32,7 @@ export function runOf(k, wall) {
   if (wall === 'A') return { len: W.A, low: [0, W.A], up: [0, W.A] };
   if (wall === 'I') return { len: k.room.island.len, low: [0, k.room.island.len], up: null };
   const len = W[wall];
-  return { len, low: [S.topD, len], up: [S.upD, len] };
+  return { len, low: [S.topD + FILLER, len], up: [S.upD + FILLER, len] };
 }
 
 // размеры комнаты (мм): ширина по стене A, глубина по боковым стенам
@@ -89,7 +93,7 @@ export function planKitchen(k) {
       cor.A = c; const tall = k.options.tall && !n && mid >= 2400;
       av.A = mid - (tall ? 600 : 0); av.tallA = tall;
     } else if (wall === 'I') av.I = k.room.island.len;
-    else { const len = W[wall] - S.topD, tall = k.options.tall && wall === 'B' && k.shape === 'L' && len >= 1200; av[wall] = len - (tall ? 600 : 0); av['tall' + wall] = tall; }
+    else { const len = W[wall] - S.topD - FILLER, tall = k.options.tall && wall === 'B' && k.shape === 'L' && len >= 1200; av[wall] = len - (tall ? 600 : 0); av['tall' + wall] = tall; }
   }
   const others = { U: ['C', 'B'], L: ['B'], island: ['I'], straight: [] }[k.shape] || [];
   const sinkWall = av.A >= 600 ? 'A' : others.find(w => av[w] >= 600) || null;
@@ -135,20 +139,25 @@ export function autoUppers(k, wall) {
   const ups = [];
   const cL = wall === 'A' && hasWall(k, 'B'), cR = wall === 'A' && hasWall(k, 'C');
   let start = r.up[0], end = r.up[1];
-  const tall = low.find(m => m.type === 'tall');
-  if (tall) end = Math.min(end, tall.a);
   if (cL) { ups.push({ type: 'corner_up', w: 600, blind: 'L', a: 0 }); start = 600; }
   if (cR) end -= 600;
-  // границы нижних внутри [start, end]
-  const cuts = [start];
-  for (const m of low) { const b = m.a + m.w; if (b > start + 250 && b < end - 250) cuts.push(b); }
-  cuts.push(end);
-  for (let i = 0; i < cuts.length - 1; i++) {
-    const a = cuts[i], w = cuts[i + 1] - a;
-    const under = low.find(m => m.a <= a + 1 && m.a + m.w >= a + w - 1);
-    const type = under && under.type === 'sink' ? 'dryer' : under && under.type === 'oven' ? 'hood' : 'door_up';
-    if (w > 1000 && type === 'door_up') { const h = Math.round(w / 2 / 50) * 50; ups.push({ type, w: h }, { type, w: w - h }); }
-    else ups.push({ type, w });
+  // участки без колонн (пенал, холодильник, духовка в колонне — до потолка, над ними верхних нет)
+  const talls = low.filter(m => isTall(m.type)).map(m => [m.a, m.a + m.w]).sort((p, q) => p[0] - q[0]);
+  const spans = []; let cur = start;
+  for (const [ta, tb] of talls) { if (tb <= cur) continue; if (ta > cur) spans.push([cur, Math.min(ta, end)]); cur = Math.max(cur, tb); }
+  if (cur < end) spans.push([cur, end]);
+  for (const [s0, s1] of spans) {
+    if (s1 - s0 < WIDTH.min) continue;
+    const cuts = [s0];
+    for (const m of low) { const b = m.a + m.w; if (b > s0 + 250 && b < s1 - 250) cuts.push(b); }
+    cuts.push(s1);
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const a = cuts[i], w = cuts[i + 1] - a;
+      const under = low.find(m => m.a <= a + 1 && m.a + m.w >= a + w - 1);
+      const type = under && under.type === 'sink' ? 'dryer' : under && under.type === 'oven' ? 'hood' : 'door_up';
+      if (w > 1000 && type === 'door_up') { const h = Math.round(w / 2 / 50) * 50; ups.push({ type, w: h }, { type, w: w - h }); }
+      else ups.push({ type, w });
+    }
   }
   if (cR) ups.push({ type: 'corner_up', w: 600, blind: 'R' });
   // вставляем после нижних этой стены, сохраняя порядок
@@ -161,13 +170,30 @@ function placed(k, wall, row) {
 }
 
 // ---------- раскладка (позиции, фасады, полки) ----------
+// высота верхнего ряда: «стандарт» 720, 900 или «до потолка» (верх вровень с потолком или с карнизом 0–50 мм).
+// Выше 1000 мм — сверху антресоль с отдельными фасадами (подъёмники); пеналы тянутся до той же высоты.
+export const UPPER_MODES = { std: 'Стандарт 720', h900: '900', ceil: 'До потолка' };
+export function upperOf(k) {
+  const base = k.sizesBase || k.sizes, mode = UPPER_MODES[k.options.upper] ? k.options.upper : 'std';
+  const cor = Math.max(0, Math.min(50, Math.round(+k.options.cornice || 0)));
+  const top = mode === 'ceil' ? k.room.ceiling - cor : base.upBottom + (mode === 'h900' ? 900 : 720);
+  const H = Math.max(500, top - base.upBottom);
+  const main = H > 1000 ? Math.max(600, Math.min(900, H - 350)) : H;
+  return { mode, H, main, ant: H - main, top: base.upBottom + H, cornice: mode === 'ceil' ? cor : 0 };
+}
 export function layoutKitchen(k) {
+  if (!k.sizesBase) k.sizesBase = { ...k.sizes };
+  const U = upperOf(k);
+  k.sizes = { ...k.sizesBase, upH: U.H, upMain: U.main, upAnt: U.ant, upTop: U.top, cornice: U.cornice };
   const S = k.sizes, cursor = {}, out = [];
   k.modules.forEach((m, idx) => {
     if (!hasWall(k, m.wall)) return;
     const r = runOf(k, m.wall), key = m.wall + m.row;
     if (cursor[key] === undefined) cursor[key] = m.row === 'up' ? r.up[0] : r.low[0];
-    const a = cursor[key]; cursor[key] += m.w;
+    let a = cursor[key];
+    // верхний модуль не встаёт поверх колонны — перескакивает за неё
+    if (m.row === 'up') for (const t of out) if (t.wall === m.wall && t.kind === 'tall' && a < t.a + t.w && a + m.w > t.a) a = t.a + t.w;
+    cursor[key] = a + m.w;
     const L = layoutModule(m, a, S); L.idx = idx; layoutInner(L, m, S); out.push(L);
   });
   return { modules: out, runs: runsOf(out, k), fill: fillOf(k, out) };
@@ -183,7 +209,7 @@ function fillOf(k, mods) {
       const list = mods.filter(m => m.wall === wall && m.row === row);
       let used = list.reduce((s, m) => s + m.w, 0);
       let cap = rr[1] - rr[0];
-      if (row === 'up') { const t = mods.find(m => m.wall === wall && m.type === 'tall'); if (t) cap = Math.min(rr[1], t.a) - rr[0]; }
+      if (row === 'up') for (const t of mods.filter(m => m.wall === wall && isTall(m.type))) cap -= Math.max(0, Math.min(rr[1], t.a + t.w) - Math.max(rr[0], t.a));
       if (row === 'up' && !k.options.uppers && !list.length) continue;
       f[wall + row] = { used, cap, diff: used - cap };
     }
@@ -196,7 +222,7 @@ function layoutModule(m, a, S) {
   const g = S.gap, hg = g / 2;
   const L = { src: m, type: m.type, wall: m.wall, row: m.row, a, w: m.w, facades: [], shelves: [], legs: 0,
               sink: false, hob: false, oven: false, dryer: false, hood: false, top: true };
-  const tall = m.type === 'tall';
+  const tall = isTall(m.type);
   if (m.row === 'up') { L.kind = 'up'; L.d = S.upD; L.y0 = S.upBottom; L.h = S.upH; }
   else { L.kind = tall ? 'tall' : 'low'; L.d = S.lowD; L.y0 = S.plinth; L.h = tall ? (S.upBottom + S.upH - S.plinth) : S.lowH; L.legs = m.w >= 800 ? 6 : 4; }
   const y0 = L.y0, h = L.h, w = m.w;
@@ -208,10 +234,18 @@ function layoutModule(m, a, S) {
   };
   const mid = (yy, hh, n) => { const r = []; for (let i = 1; i <= n; i++) r.push(yy + hh * i / (n + 1)); return r; };
   const nDoors = w >= 700 ? 2 : 1;
+  const ant = S.upAnt || 0, mainH = ant ? S.upMain : h, antY = S.upBottom + (S.upMain || S.upH);
+  // антресоль: подъёмный фасад над основной частью
+  // антресоль до 600 мм — подъёмный фасад, выше — распашные двери
+  const antresol = (x0, wid) => { if (!ant) return; if (ant > 600) { const n0 = L.facades.length; doors(x0, wid, antY, ant, wid >= 700 ? 2 : 1, m.hinge); L.facades.slice(n0).forEach(f => f.ant = true); }
+    else L.facades.push({ kind: 'flap', ant: true, x: x0 + hg, y: antY + hg, w: wid - g, h: ant - g, hinge: 'T' }); };
+  if (ant && (L.kind === 'up' || L.kind === 'tall')) L.fixedY = antY;   // перегородка под антресолью — неподвижная
   switch (m.type) {
     case 'door': case 'door_up': case 'dryer':
-      doors(0, w, y0, h, nDoors, m.hinge);
-      if (m.type === 'dryer') L.dryer = true; else L.shelves = mid(y0, h, 1);
+      if (L.kind === 'up') { doors(0, w, y0, mainH, nDoors, m.hinge); antresol(0, w); }
+      else doors(0, w, y0, h, nDoors, m.hinge);
+      if (m.type === 'dryer') L.dryer = true; else L.shelves = mid(y0, L.kind === 'up' ? mainH : h, 1);
+      if (L.fixedY) L.shelves.push(L.fixedY);
       break;
     case 'sink':
       doors(0, w, y0, h, nDoors, m.hinge || 'R'); L.sink = true; L.top = false; break;
@@ -229,20 +263,42 @@ function layoutModule(m, a, S) {
     case 'corner': case 'corner_up': {
       const bw = Math.min(m.type === 'corner' ? S.topD : S.upD, w - 150), R = m.blind === 'R';
       L.facades.push({ kind: 'blind', x: (R ? w - bw : 0) + hg, y: y0 + hg, w: bw - g, h: h - g });
-      doors(R ? 0 : bw, w - bw, y0, h, 1, R ? 'L' : 'R');
-      L.shelves = mid(y0, h, 1); L.blind = R ? 'R' : 'L';
+      const dh = L.kind === 'up' ? mainH : h;
+      doors(R ? 0 : bw, w - bw, y0, dh, 1, R ? 'L' : 'R');
+      if (L.kind === 'up') antresol(R ? 0 : bw, w - bw);
+      L.shelves = mid(y0, dh, 1); if (L.fixedY) L.shelves.push(L.fixedY); L.blind = R ? 'R' : 'L';
       break;
     }
     case 'hood': {
-      const hh = 360; L.y0 = S.upBottom + S.upH - hh; L.h = hh; L.hood = true;
-      L.facades.push({ kind: 'flap', x: hg, y: L.y0 + hg, w: w - g, h: hh - g, hinge: 'T' });
+      // над вытяжкой: короб от 360 мм над низом верхнего ряда до верха ряда (при «до потолка» — до потолка)
+      L.y0 = S.upBottom + 360; L.h = S.upH - 360; L.hood = true; delete L.fixedY;
+      const fh = ant ? antY - L.y0 : L.h;
+      L.facades.push({ kind: 'flap', x: hg, y: L.y0 + hg, w: w - g, h: fh - g, hinge: 'T' });
+      antresol(0, w);
       break;
     }
+    case 'col_fridge': {   // встроенный холодильник: морозилка внизу, холодильник выше, сверху антресоль
+      const upTo = (ant ? antY : S.upBottom + S.upH) - y0, fr = Math.min(760, upTo - 900);
+      doors(0, w, y0, fr, 1, m.hinge); doors(0, w, y0 + fr, upTo - fr, 1, m.hinge); antresol(0, w);
+      L.fridge = { y: y0 + 20, h: Math.min(1860, upTo - 30) }; L.shelves = L.fixedY ? [L.fixedY] : [];
+      break;
+    }
+    case 'col_oven': {     // духовка на уровне глаз, над ней СВЧ, снизу два ящика, сверху дверь и антресоль
+      const upTo = (ant ? antY : S.upBottom + S.upH) - y0, dr = 720, ov = 595, mw = 380;
+      L.facades.push({ kind: 'drawer', x: hg, y: y0 + hg, w: w - g, h: dr / 2 - g }, { kind: 'drawer', x: hg, y: y0 + dr / 2 + hg, w: w - g, h: dr / 2 - g });
+      L.facades.push({ kind: 'oven', x: hg, y: y0 + dr + hg, w: w - g, h: ov - g });
+      L.facades.push({ kind: 'oven', mw: true, x: hg, y: y0 + dr + ov + hg, w: w - g, h: mw - g });
+      const rest = upTo - dr - ov - mw; if (rest > 150) doors(0, w, y0 + dr + ov + mw, rest, 1, m.hinge);
+      antresol(0, w); L.shelves = [y0 + dr, y0 + dr + ov, y0 + dr + ov + mw, ...(L.fixedY ? [L.fixedY] : [])];
+      L.ovenCol = true; break;
+    }
     case 'tall': {
-      const lowerH = 1350;
+      // пенал до верха верхнего ряда (при «до потолка» — до потолка), антресоль вровень с верхними шкафами
+      const lowerH = 1350, upTo = (ant ? antY : S.upBottom + S.upH) - y0;
       doors(0, w, y0, lowerH, nDoors, m.hinge);
-      doors(0, w, y0 + lowerH, h - lowerH, nDoors, m.hinge);
-      L.shelves = [...mid(y0, lowerH, 3), ...mid(y0 + lowerH, h - lowerH, 1)];
+      doors(0, w, y0 + lowerH, upTo - lowerH, nDoors, m.hinge);
+      antresol(0, w);
+      L.shelves = [...mid(y0, lowerH, 3), ...mid(y0 + lowerH, upTo - lowerH, 1)]; if (L.fixedY) L.shelves.push(L.fixedY);
       break;
     }
   }
@@ -261,7 +317,12 @@ function runsOf(mods, k) {
       if (m.kind === 'tall') { cur = null; continue; }
       if (cur && Math.abs(cur[1] - m.a) < 1) cur[1] = m.a + m.w; else { cur = [m.a, m.a + m.w]; segs.push(cur); }
     }
+    if ((wall === 'B' || wall === 'C') && segs.length && Math.abs(segs[0][0] - (k.sizes.topD + FILLER)) < 1) segs[0][0] = k.sizes.topD;
     runs.counter[wall] = segs;
+    // планки у угла (низ и верх) — для 3D и цены
+    if (wall === 'B' || wall === 'C') { runs.fillers = runs.fillers || [];
+      if (low.length && Math.abs(low[0].a - (k.sizes.topD + FILLER)) < 1) runs.fillers.push({ wall, row: 'low', a: k.sizes.topD });
+      const up = mods.filter(m => m.wall === wall && m.row === 'up'); if (up.length && Math.abs(up[0].a - (k.sizes.upD + FILLER)) < 1) runs.fillers.push({ wall, row: 'up', a: k.sizes.upD }); }
     if (wall !== 'I') runs.apron[wall] = segs.map(([a, b]) => [wall === 'A' || a > k.sizes.topD + 1 ? a : 0, b]);
     const a = Math.min(...low.map(m => m.a)), b = Math.max(...low.map(m => m.a + m.w));
     runs.plinth[wall] = [[wall === 'B' || wall === 'C' ? k.sizes.lowD - 50 : a, b]];
@@ -272,24 +333,28 @@ function runsOf(mods, k) {
 // ---------- наполнение (зоны внутри корпуса) ----------
 // Узел зоны: { fill: null|'drawer'|'rod'|'dryer'|'basket' }  или  { split: 'h'|'v', pos, a, b }
 // split 'h' — полка (pos — мм от низа зоны до середины полки), 'v' — перегородка (pos — от левого края).
-export const FILL_NAMES = { shelf: 'Полка', part: 'Перегородка', drawer: 'Ящик', rod: 'Штанга', dryer: 'Сушка', basket: 'Корзина' };
-export const canFill = L => !L.sink && !L.oven && !L.hood && L.type !== 'drawers';
+export const FILL_NAMES = { shelf: 'Полка', part: 'Перегородка', drawer: 'Ящик', rod: 'Штанга', dryer: 'Сушка', basket: 'Корзина', panto: 'Пантограф', trousers: 'Брючница', shoes: 'Обувная полка' };
+// какие виды наполнения показывать в шторке зоны: кухне — свои, шкафам — свои
+export const FILL_SETS = { kitchen: ['shelf', 'part', 'drawer', 'rod', 'dryer', 'basket'], kupe: ['shelf', 'part', 'drawer', 'rod', 'basket', 'panto', 'trousers', 'shoes'] };
+export const canFill = L => !L.sink && !L.oven && !L.hood && L.type !== 'drawers' && L.type !== 'col_fridge' && L.type !== 'col_oven';
 function defaultInner(L, S) {
   const t = S.board, base = L.y0 + t;
-  const chain = (ys, b) => ys.length ? { split: 'h', pos: ys[0] - b, a: { fill: null }, b: chain(ys.slice(1), ys[0]) } : { fill: L.dryer ? 'dryer' : null };
+  const chain = (ys, b) => ys.length ? { split: 'h', pos: ys[0] - b, ...(ys[0] === L.fixedY ? { fixed: true } : {}), a: { fill: L.dryer && ys[0] === L.fixedY ? 'dryer' : null }, b: chain(ys.slice(1), ys[0]) } : { fill: L.dryer && !L.fixedY ? 'dryer' : null };
   return chain([...L.shelves].sort((p, q) => p - q), base);
 }
 export function nodeAt(root, path) { let n = root; for (const c of path) n = n[c]; return n; }
 export function parentOf(root, path) { return path ? nodeAt(root, path.slice(0, -1)) : null; }
-function layoutInner(L, m, S) {
+export function layoutInner(L, m, S) {
   L.panels = []; L.zones = [];
   if (!canFill(L)) { L.inner = null; L.fills = { dryer: L.dryer ? 1 : 0 }; return; }
   const t = S.board;
   L.innerDefault = defaultInner(L, S);
+  if (m.inner) m.inner = fixInner(m.inner, L.fixedY);   // поменяли высоту: добавить или убрать перегородку антресоли
   L.inner = m.inner || L.innerDefault;
-  const fills = { drawer: 0, rod: 0, dryer: 0, basket: 0 };
+  const fills = { drawer: 0, rod: 0, dryer: 0, basket: 0, panto: 0, trousers: 0, shoes: 0 };
   const walk = (n, r, path) => {
     if (n.split === 'h') {
+      if (n.fixed && L.fixedY) n.pos = L.fixedY - r.y;
       const pos = Math.max(t, Math.min(r.h - t, n.pos));
       L.panels.push({ dir: 'h', x: r.x, y: r.y + pos - t / 2, w: r.w, h: t, path });
       walk(n.a, { x: r.x, y: r.y, w: r.w, h: pos - t / 2 }, path + 'a');
@@ -313,11 +378,11 @@ function layoutInner(L, m, S) {
 // Ссылку может прислать кто угодно: берём только известные поля, числа — в пределах, строки — из списков.
 const clampN = (v, lo, hi, def) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def; };
 const ALL_TYPES = new Set([...ROW_TYPES.low, ...ROW_TYPES.up, ...ROW_TYPES.island]);
-const FILLS = new Set(['drawer', 'rod', 'dryer', 'basket']);
+const FILLS = new Set(['drawer', 'rod', 'dryer', 'basket', 'panto', 'trousers', 'shoes']);
 function cleanInner(n, depth) {
   if (!n || typeof n !== 'object') return { fill: null };
   if ((n.split === 'h' || n.split === 'v') && depth < 8)
-    return { split: n.split, pos: clampN(n.pos, 0, 4000, 300), a: cleanInner(n.a, depth + 1), b: cleanInner(n.b, depth + 1) };
+    return { split: n.split, pos: clampN(n.pos, 0, 4000, 300), ...(n.fixed === true && n.split === 'h' ? { fixed: true } : {}), a: cleanInner(n.a, depth + 1), b: cleanInner(n.b, depth + 1) };
   return { fill: FILLS.has(n.fill) ? n.fill : null };
 }
 export function sanitizeProject(st, defaults) {
@@ -326,10 +391,12 @@ export function sanitizeProject(st, defaults) {
   const isl = R.island && typeof R.island === 'object' ? R.island : {};
   const out = {
     shape: Object.prototype.hasOwnProperty.call(SHAPES, st.shape) ? st.shape : d.shape,
-    room: { ceiling: clampN(R.ceiling, 2000, 4000, d.room.ceiling),
+    room: { ceiling: clampN(R.ceiling, 2400, 3200, d.room.ceiling),
       walls: { A: clampN(Wi.A, 300, 10000, Wd.A), B: clampN(Wi.B, 300, 10000, Wd.B), C: clampN(Wi.C, 300, 10000, Wd.C) },
       island: { len: clampN(isl.len, 600, 4000, d.room.island.len), gap: clampN(isl.gap, 600, 2000, d.room.island.gap) } },
-    options: { tall: st.options ? !!st.options.tall : d.options.tall, uppers: st.options ? st.options.uppers !== false : d.options.uppers },
+    options: { tall: st.options ? !!st.options.tall : d.options.tall, uppers: st.options ? st.options.uppers !== false : d.options.uppers,
+      upper: st.options && UPPER_MODES[st.options.upper] ? st.options.upper : d.options.upper,
+      plinth: st.options && ['graphite', 'facade', 'alu'].includes(st.options.plinth) ? st.options.plinth : (d.options.plinth || 'facade'), cornice: clampN(st.options && st.options.cornice, 0, 50, d.options.cornice || 0) },
     materials: {}, modules: null, project: null
   };
   const M = st.materials && typeof st.materials === 'object' ? st.materials : {};
@@ -352,4 +419,12 @@ export function sanitizeProject(st, defaults) {
   const P = st.project && typeof st.project === 'object' ? st.project : {};
   if (typeof P.no === 'string' && /^[А-ЯA-Z]-\d{6}-\d{3}$/.test(P.no)) out.project = { no: P.no, date: typeof P.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(P.date) ? P.date : new Date().toISOString().slice(0, 10) };
   return out;
+}
+
+// неподвижная перегородка антресоли в дереве наполнения
+const hasFixed = n => !!n && (n.fixed || (!!n.split && (hasFixed(n.a) || hasFixed(n.b))));
+function stripFixed(n) { if (!n || !n.split) return n; if (n.fixed) return stripFixed(n.a); return { ...n, a: stripFixed(n.a), b: stripFixed(n.b) }; }
+function fixInner(tree, fixedY) {
+  if (!fixedY) return hasFixed(tree) ? stripFixed(tree) : tree;
+  return hasFixed(tree) ? tree : { split: 'h', pos: 0, fixed: true, a: tree, b: { fill: null } };
 }

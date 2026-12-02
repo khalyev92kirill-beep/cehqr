@@ -4,6 +4,12 @@
 import { renderPlan, renderWall } from './plan2d.js';
 import { wallsOf, runOf, SHAPES, WALL_NAMES } from './model.js';
 import { rub, computePrice } from './price.js';
+import { KUPE, priceKupe } from './items/kupe.js';
+import { renderKupeWall, renderKupePlan } from './items/kupe2d.js';
+// шапка листа по виду изделия
+const titleOf = k => k.kind === 'kupe' ? 'Дизайн-проект шкафа-купе' : 'Дизайн-проект кухни';
+const subOf = (k, ws, W) => k.kind === 'kupe' ? `${KUPE.mounts[k.item.mount]} · ${k.item.doors.n} двери · ${k.item.w} × ${k.item.h} × ${k.item.d} мм`
+  : `${SHAPES[k.shape]} · ${ws.filter(w => w !== 'I').map(w => `${WALL_NAMES[w].toLowerCase()} ${W[w]}`).join(' · ')}${ws.includes('I') ? ` · остров ${k.room.island.len}` : ''} · потолок ${k.room.ceiling} мм`;
 const thumbOf = d => d.tex ? `assets/thumbs/${d.tex}.jpg` : (d.thumbUrl || d.img);
 const cssUrl = u => String(u || '').replace(/["'()\\\s<>]/g, c => encodeURIComponent(c));
 // цен нет (фирма не показывает) — для списка фурнитуры считаем только количество
@@ -43,25 +49,26 @@ export async function buildList(root, { k, lay, price, decors, ks }) {
   const date = new Date(k.project?.date || Date.now()).toLocaleDateString('ru-RU');
   const sw = (slot, label) => { const d = D(k.materials[slot]);
     return `<div class="lsw"><span style="${thumbOf(d) ? `background-image:url(${cssUrl(thumbOf(d))});filter:saturate(${+d.sat || 1}) brightness(${+d.bright || 1})` : `background:${/^#[0-9a-f]{3,8}$/i.test(d.color || '') ? d.color : '#ccc'}`}"></span><div><small>${label}</small>${esc(d.name)}</div></div>`; };
-  const counts = price || computePrice(k, lay, ONE_P, decors);
+  const counts = price || (k.kind === 'kupe' ? priceKupe(k, lay, ONE_P, decors) : computePrice(k, lay, ONE_P, decors));
   const hw = counts.lines.filter(l => l.unit === 'шт').map(l => `<li>${esc(l.name)} — ${esc(l.qty)} шт</li>`).join('');
   root.innerHTML = `
   <div class="lbar"><b>Лист для клиента</b><span>A3, альбом</span><button id="lPrint">Скачать PDF</button><button id="lClose">Закрыть</button></div>
   <div class="lwrap"><div class="page">
-    <header><div><h1>Дизайн-проект кухни</h1><p>${SHAPES[k.shape]} · ${ws.filter(w => w !== 'I').map(w => `${WALL_NAMES[w].toLowerCase()} ${esc(W[w])}`).join(' · ')}${ws.includes('I') ? ` · остров ${esc(k.room.island.len)}` : ''} · потолок ${esc(k.room.ceiling)} мм</p></div>
+    <header><div><h1>${titleOf(k)}</h1><p>${esc(subOf(k, ws, W))}</p></div>
       <div class="firm"><b>${esc(k.firm?.name || 'Мебельная фирма')}</b><span>${esc([k.firm?.phone, k.firm?.site].filter(Boolean).join(' · '))}</span>${k.firm?.inn || k.firm?.addr ? `<span>${esc([k.firm.inn ? 'ИНН ' + k.firm.inn : '', k.firm.addr].filter(Boolean).join(' · '))}</span>` : ''}<span>Проект № ${esc(k.project?.no || '—')} · ${date}</span></div></header>
     <section class="iso big"><img src="${open.url}">${calloutSvg(1800, 1080, open.callouts, 26)}<div class="cap">Фасады открыты — видно наполнение</div></section>
     <section class="iso small"><img src="${closed.url}">${calloutSvg(1200, 760, closed.callouts, 21)}<div class="cap">Общий вид</div></section>
     <section class="plan"><div class="cap">План, мм</div><svg class="lsvg" id="lPlan"></svg></section>
-    <section class="walls">${ws.map(w => `<div class="wv"><div class="cap">${WALL_NAMES[w]} · ${esc(runOf(k, w).len)} мм</div><svg class="lsvg" data-w="${w}"></svg></div>`).join('')}</section>
+    <section class="walls">${k.kind === 'kupe' ? '<div class="wv"><div class="cap">Двери</div><svg class="lsvg" data-km="doors"></svg></div><div class="wv"><div class="cap">Внутри</div><svg class="lsvg" data-km="inside"></svg></div>' : ws.map(w => `<div class="wv"><div class="cap">${WALL_NAMES[w]} · ${esc(runOf(k, w).len)} мм</div><svg class="lsvg" data-w="${w}"></svg></div>`).join('')}</section>
     <section class="info">
       <div class="mats">${sw('facadeLow', 'Фасады низа')}${sw('facadeUp', 'Фасады верха')}${sw('corpus', 'Корпус')}${sw('top', 'Столешница')}${sw('apron', 'Фартук')}</div>
       <div class="hw"><small>Фурнитура</small><ul>${hw}</ul></div>
       <div class="pr"><small>Примерная стоимость</small>${price ? `<strong>от ${rub(price.ot)}<br>до ${rub(price.do)}</strong><p>Ориентир. Точная цена — после замера.<br>Не входит: ${esc(price.neVhodit)}.${price.missing.length ? '<br>Уточнит мастер: ' + esc(price.missing.join(', ')) + '.' : ''}</p>` : '<strong>Стоимость рассчитает мастер</strong><p>после замера, по ценам фирмы.</p>'}</div>
     </section>
   </div></div>`;
-  renderPlan(root.querySelector('#lPlan'), k, lay, { row: 'low', dims: true });
-  root.querySelectorAll('svg[data-w]').forEach(s => renderWall(s, k, lay, s.dataset.w, { dims: true, decors }));
+  if (k.kind === 'kupe') { renderKupePlan(root.querySelector('#lPlan'), k, lay); root.querySelectorAll('svg[data-km]').forEach(s => renderKupeWall(s, k, lay, decors, { mode: s.dataset.km, dims: true })); }
+  else { renderPlan(root.querySelector('#lPlan'), k, lay, { row: 'low', dims: true });
+    root.querySelectorAll('svg[data-w]').forEach(s => renderWall(s, k, lay, s.dataset.w, { dims: true, decors })); }
   const fit = () => { const p = root.querySelector('.page'), wr = root.querySelector('.lwrap'); const sc = Math.min(1, (wr.clientWidth - 16) / p.offsetWidth);
     p.style.transform = `scale(${sc})`; wr.style.height = p.offsetHeight * sc + 24 + 'px'; };
   fit(); addEventListener('resize', fit);
@@ -87,8 +94,8 @@ export async function makeSheetJpeg({ k, lay, price, decors, ks }, maxBytes = 60
   g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.fillStyle = '#1d1d1f'; g.textBaseline = 'alphabetic';
   const F = (sz, b) => { g.font = (b ? 'bold ' : '') + sz + 'px Arial, sans-serif'; };
   const ws = wallsOf(k), Wl = k.room.walls;
-  F(38, 1); g.fillText('Дизайн-проект кухни', 50, 66);
-  F(19); g.fillStyle = '#555'; g.fillText(SHAPES[k.shape] + ' · ' + ws.filter(w => w !== 'I').map(w => WALL_NAMES[w].toLowerCase() + ' ' + Wl[w]).join(' · ') + ' · потолок ' + k.room.ceiling + ' мм', 50, 96);
+  F(38, 1); g.fillText(titleOf(k), 50, 66);
+  F(19); g.fillStyle = '#555'; g.fillText(subOf(k, ws, Wl), 50, 96);
   g.textAlign = 'right'; g.fillStyle = '#1d1d1f'; F(22, 1); g.fillText(String(k.firm?.name || 'Мебельная фирма').slice(0, 60), W - 50, 56);
   F(17); g.fillStyle = '#555'; g.fillText(String(k.firm?.phone || ''), W - 50, 80);
   g.fillText('Проект № ' + (k.project?.no || '—') + ' · ' + new Date(k.project?.date || Date.now()).toLocaleDateString('ru-RU'), W - 50, 102);
@@ -98,10 +105,13 @@ export async function makeSheetJpeg({ k, lay, price, decors, ks }, maxBytes = 60
   await pic(open, 50, 132, 1100, 660, 26, 1200, 720);
   await pic(closed, 1180, 132, 524, 328, 24, 800, 500);
   const tmp = document.createElementNS(NS, 'svg');
-  renderPlan(tmp, k, lay, { row: 'low', dims: true }); g.drawImage(await svgImg(tmp, 524, 300), 1180, 476, 524, 300);
-  const n = ws.length, cw = (1100 - (n - 1) * 16) / n;
-  for (let i = 0; i < n; i++) { const t2 = document.createElementNS(NS, 'svg'); renderWall(t2, k, lay, ws[i], { dims: true });
-    F(16); g.fillStyle = '#555'; g.fillText(WALL_NAMES[ws[i]] + ' · ' + runOf(k, ws[i]).len + ' мм', 50 + i * (cw + 16), 822);
+  if (k.kind === 'kupe') renderKupePlan(tmp, k, lay); else renderPlan(tmp, k, lay, { row: 'low', dims: true });
+  g.drawImage(await svgImg(tmp, 524, 300), 1180, 476, 524, 300);
+  const views = k.kind === 'kupe' ? ['doors', 'inside'] : ws;
+  const n = views.length, cw = (1100 - (n - 1) * 16) / n;
+  for (let i = 0; i < n; i++) { const t2 = document.createElementNS(NS, 'svg');
+    if (k.kind === 'kupe') renderKupeWall(t2, k, lay, decors, { mode: views[i], dims: true }); else renderWall(t2, k, lay, views[i], { dims: true });
+    F(16); g.fillStyle = '#555'; g.fillText(k.kind === 'kupe' ? (views[i] === 'doors' ? 'Двери' : 'Внутри') : WALL_NAMES[views[i]] + ' · ' + runOf(k, views[i]).len + ' мм', 50 + i * (cw + 16), 822);
     g.drawImage(await svgImg(t2, cw, 380), 50 + i * (cw + 16), 832, cw, 380); }
   let y = 812; g.fillStyle = '#1d1d1f';
   for (const [slot, lab] of [['facadeLow', 'Фасады низа'], ['facadeUp', 'Фасады верха'], ['corpus', 'Корпус'], ['top', 'Столешница'], ['apron', 'Фартук']]) {

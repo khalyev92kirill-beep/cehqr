@@ -10,7 +10,7 @@ export function computePrice(kitchen, layout, P, decors) {
   const S = kitchen.sizes, M = kitchen.materials, t = S.board;
   const D = id => decors[id] || { name: id, group: '' };
   let korpus = 0, back = 0; const fasad = {};
-  const hw = { petlya: 0, napravlyayushchie: 0, ruchka: 0, podemnik: 0, sushka: 0, opora: 0, polkoderzhatel: 0, vnutr: 0, shtanga: 0, korzina: 0 };
+  const hw = { petlya: 0, napravlyayushchie: 0, ruchka: 0, podemnik: 0, sushka: 0, opora: 0, polkoderzhatel: 0, vnutr: 0, shtanga: 0, korzina: 0, tolkatel: 0 };
 
   for (const m of layout.modules) {
     const { w, h, d } = m;
@@ -26,12 +26,16 @@ export function computePrice(kitchen, layout, P, decors) {
     for (const f of m.facades) {
       if (f.kind === 'oven') continue;                 // фронт духовки — это техника
       fasad[decor] = (fasad[decor] || 0) + f.w * f.h;
-      if (f.kind === 'door') { hw.petlya += f.h < 900 ? 2 : f.h < 1600 ? 3 : 4; hw.ruchka += 1; }
+      const noHandle = f.ant;   // антресоли — без ручек, открываются нажатием (толкатель)
+      if (noHandle) hw.tolkatel += 1;
+      if (f.kind === 'door') { hw.petlya += f.h <= 900 ? 2 : f.h <= 1500 ? 3 : 4; if (!noHandle) hw.ruchka += 1; }   // высокие фасады — больше петель
       if (f.kind === 'drawer') { hw.napravlyayushchie += 1; hw.ruchka += 1; }
-      if (f.kind === 'flap') { hw.podemnik += 1; hw.ruchka += 1; }
+      if (f.kind === 'flap') { hw.podemnik += 1; if (!noHandle) hw.ruchka += 1; }
     }
   }
-  const len = (runs, only) => Object.entries(runs).filter(([w]) => !only || only(w))
+  // планки 50 мм у угла — как фасад
+  for (const fl of layout.runs.fillers || []) { const dec = fl.row === 'up' ? M.facadeUp : M.facadeLow, hh = fl.row === 'up' ? S.upH : S.lowH; fasad[dec] = (fasad[dec] || 0) + 50 * hh; }
+  const len = (runs, only) => Object.entries(runs).filter(([w]) => w !== 'fillers').filter(([w]) => !only || only(w))
     .reduce((s, [, segs]) => s + segs.reduce((q, [a, b]) => q + (b - a), 0), 0) / 1000;
   const lines = [], missing = [], missingLines = []; let G = 'other';
   const U = { 'м²': 'm2', 'м': 'mp', 'шт': 'pc' };
@@ -61,13 +65,14 @@ export function computePrice(kitchen, layout, P, decors) {
   add('Внутренние ящики (направляющие)', hw.vnutr, 'шт', F.napravlyayushchie);
   add('Штанга с держателями', hw.shtanga, 'шт', F.shtanga);
   add('Корзина выдвижная', hw.korzina, 'шт', F.korzina);
+  add('Толкатели (открывание нажатием)', hw.tolkatel, 'шт', F.tolkatel);
   add('Опоры', hw.opora, 'шт', F.opora);
   add('Полкодержатели', hw.polkoderzhatel, 'шт', F.polkoderzhatel);
 
   const goods = lines.reduce((s, l) => s + l.sum, 0);
-  if (P.sborka_procent != null) { const sborka = Math.round(goods * P.sborka_procent / 100);
+  if (P.sborka_procent === 0) { /* фирма не берёт за сборку отдельно */ } else if (P.sborka_procent != null) { const sborka = Math.round(goods * P.sborka_procent / 100);
     lines.push({ g: 'work', u: 'pc', name: `Сборка и монтаж (${P.sborka_procent}%)`, qty: 1, unit: '', price: sborka, sum: sborka }); } else missing.push('Сборка и монтаж');
-  if (P.dostavka != null) lines.push({ g: 'work', u: 'pc', name: 'Доставка', qty: 1, unit: '', price: P.dostavka, sum: P.dostavka }); else missing.push('Доставка');
+  if (P.dostavka === 0) { } else if (P.dostavka != null) lines.push({ g: 'work', u: 'pc', name: 'Доставка', qty: 1, unit: '', price: P.dostavka, sum: P.dostavka }); else missing.push('Доставка');
   const total = lines.reduce((s, l) => s + l.sum, 0);
   const rz = P.razbros || { ot: 0.95, do: 1.15 };
   return { lines, missing, missingLines, total, ot: Math.round(total * rz.ot), do: Math.round(total * rz.do), neVhodit: P.ne_vhodit || 'мойка, смеситель, техника (варочная, духовка, вытяжка)' };

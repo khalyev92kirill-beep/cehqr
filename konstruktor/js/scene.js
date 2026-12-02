@@ -12,6 +12,7 @@ import { RenderPass } from './vendor/jsm/postprocessing/RenderPass.js';
 import { GTAOPass } from './vendor/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from './vendor/jsm/postprocessing/OutputPass.js';
 import { mergeGeometries } from './vendor/jsm/utils/BufferGeometryUtils.js';
+import { buildKupe, kupeDims, kupeCallouts } from './items/kupe3d.js';   // шкаф-купе — свой строитель в той же сцене
 import { wallsOf, hasWall, runOf, roomOf, islandPos, toWorld } from './model.js';
 
 const MM = 0.001;
@@ -111,7 +112,7 @@ export class KitchenScene {
   decorMat(id, wM = 1, hM = 1, rnd = false) {
     const dc = this.decors[id] || { color: '#cfccc6', rough: 0.5 };
     if (!dc._set) {
-      if (!this.matCache.has(id)) this.matCache.set(id, new THREE.MeshPhysicalMaterial({ color: dc.color || '#cccccc', roughness: dc.rough ?? 0.5,
+      if (!this.matCache.has(id)) this.matCache.set(id, new THREE.MeshPhysicalMaterial({ color: dc.color || '#cccccc', roughness: dc.rough ?? 0.5, metalness: dc.metal || 0,
         clearcoat: dc.cc ?? 0, clearcoatRoughness: 0.3 }));
       return this.matCache.get(id);
     }
@@ -134,6 +135,7 @@ export class KitchenScene {
     M.ovenWindow = new THREE.MeshPhysicalMaterial({ color: '#141414', roughness: 0.02, clearcoat: 1, metalness: 0.2 });
     M.ring = new THREE.MeshStandardMaterial({ color: '#4a4a4a', roughness: 0.5 });
     M.graphite = new THREE.MeshStandardMaterial({ color: '#3b3a38', roughness: 0.55 });
+    M.alu = new THREE.MeshStandardMaterial({ color: '#c9cbcd', metalness: 1, roughness: 0.42 });
     M.pvc = new THREE.MeshStandardMaterial({ color: '#f4f4f2', roughness: 0.35 });
     M.white = new THREE.MeshStandardMaterial({ color: '#f1f0ec', roughness: 0.5 });
     M.glass = new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0, transparent: true, opacity: 0.12, depthWrite: false });
@@ -176,12 +178,13 @@ export class KitchenScene {
   async build(k, layout) {
     while (!this.baseReady) await new Promise(r => setTimeout(r, 30));
     const M = k.materials;
-    await Promise.all([M.facadeLow, M.facadeUp, M.corpus, M.top, M.apron].map(id => this.ensureDecor(id)));
+    const extra = k.kind === 'kupe' && k.item ? [k.item.doors.profile, ...k.item.doors.list.flatMap(d => d.parts.map(p => p.fill))] : [];
+    await Promise.all([M.facadeLow, M.facadeUp, M.corpus, M.top, M.apron, ...extra].map(id => this.ensureDecor(id)));
     this.k = k; this.lay = layout; this.room = roomOf(k);
     if (this.world) this.disposeWorld();
     this.world = new THREE.Group(); this.scene.add(this.world);
     this.openables = []; this.gapPlanes = []; this.modRoots = {}; this.shell = []; this.fronts = []; this.zonePicks = []; this.zoneLabels = [];
-    this.buildRoom(); this.buildKitchen(); this.mergeStatic(); this.buildLights();
+    this.buildRoom(); if (k.kind === 'kupe') buildKupe(this); else this.buildKitchen(); this.mergeStatic(); this.buildLights();
     this.dims = this.buildDims(); this.dims.visible = !!this.dimsOn; this.world.add(this.dims);
     this.applyOpen(); this.setSelected(this.selected); this.frameN = 0;
     if (this.fillMode) { this.setFillMode(true); if (this.zoneSel) this.setZoneSel(this.zoneSel); }
@@ -341,6 +344,13 @@ export class KitchenScene {
     this.kitchen = new THREE.Group(); this.world.add(this.kitchen);
     this.groups = {}; for (const w of wallsOf(this.k)) this.groups[w] = this.wallGroup(w);
     for (const m of this.lay.modules) this.buildModule(m);
+    // планки 50 мм у угла — в цвет фасада, заподлицо с фасадами
+    for (const fl of this.lay.runs.fillers || []) {
+      const up = fl.row === 'up', h = (up ? S.upH : S.lowH) * MM, y = (up ? S.upBottom : S.plinth) * MM, d = (up ? S.upD : S.lowD) * MM, w = 0.05;
+      const p = this.rbox(w - 0.003, h - 0.003, 0.018, 0.0015, this.decorMat(up ? mats.facadeUp : mats.facadeLow, w, h, true));
+      p.position.set(this.sx(fl.wall, fl.a, 50) + w / 2, y + h / 2, d + 0.009); this.groups[fl.wall].add(p);
+      this.box(this.groups[fl.wall], w, h, 0.016, this.decorMat(mats.corpus, w, h), this.sx(fl.wall, fl.a, 50), y, d - 0.016);
+    }
 
     const topY = (S.plinth + S.lowH) * MM, T = S.top * MM, depth = S.topD * MM;
     for (const [wall, segs] of Object.entries(this.lay.runs.counter)) {
@@ -357,7 +367,7 @@ export class KitchenScene {
         const dc = this.decors[mats.top] || {};
         const mat = dc._set ? this.decorMat(mats.top, 1, 1) : this.decorMat(mats.top);
         const top = new THREE.Mesh(this.counterGeom(len, dep, T, holes), mat);
-        if (dc._set) for (const k of ['map', 'roughnessMap', 'normalMap']) if (mat[k]) mat[k].repeat.set(1 / (dc.size || 1.2), 1 / (dc.sizeH || dc.size || 1.2));
+        if (dc._set) for (const k of ['map', 'roughnessMap', 'normalMap']) if (mat[k]) { mat[k].repeat.set(1 / (dc.size || 1.2), 1 / (dc.sizeH || dc.size || 1.2)); mat[k].rotation = Math.PI / 2; }
         top.position.set(x0, topY, isl ? -0.3 : 0); top.castShadow = top.receiveShadow = true; g.add(top);
       }
     }
@@ -370,14 +380,19 @@ export class KitchenScene {
       const m = this.rbox(len, ah, 0.008, 0.002, this.decorMat(this.k.materials.apron, len, ah));
       m.position.set(x0 + len / 2, ay0 + ah / 2, 0.004 + (wall === 'A' ? 0 : 0.0006)); m.castShadow = false; this.groups[wall].add(m);
     }
-    // цоколь
-    const pz = (S.lowD - 50) * MM;
+    // цоколь: графит, в цвет фасада (по умолчанию) или алюминий
+    const pz = (S.lowD - 50) * MM, pm = this.k.options.plinth === 'graphite' ? M.graphite : this.k.options.plinth === 'alu' ? M.alu : this.decorMat(mats.facadeLow, 2, S.plinth * MM);
     for (const [wall, segs] of Object.entries(this.lay.runs.plinth)) for (const [a, b] of segs) {
       const x0 = this.sx(wall, a, b - a), len = (b - a) * MM, g = this.groups[wall];
-      this.box(g, len, S.plinth * MM - 0.004, 0.016, M.graphite, x0, 0.002, pz);
+      this.box(g, len, S.plinth * MM - 0.004, 0.016, pm, x0, 0.002, pz);
+      // боковой цоколь на открытом торце (как у настоящей кухни — цоколь заворачивает к стене)
+      { const r = runOf(this.k, wall), ends = [];
+        if (b >= r.len - 0.5 && this.endOpen(wall)) ends.push(wall === 'B' ? x0 + 0.004 : x0 + len - 0.02);
+        if (a <= 0.5 && this.startOpen(wall)) ends.push(wall === 'B' ? x0 + len - 0.02 : x0 + 0.004);
+        for (const ex of ends) this.box(g, 0.016, S.plinth * MM - 0.004, pz, pm, ex, 0.002, wall === 'I' ? 0.05 : 0); }
       this.box(g, len, 0.02, pz, M.dark, x0, 0, 0, false);
       if (wall === 'I') { // остров: цоколь сзади и задняя стенка в цвет фасада
-        this.box(g, len, S.plinth * MM - 0.004, 0.016, M.graphite, x0, 0.002, 0.05);
+        this.box(g, len, S.plinth * MM - 0.004, 0.016, pm, x0, 0.002, 0.05);
         const h = S.lowH * MM, bp = this.rbox(len, h, 0.018, 0.0015, this.decorMat(this.k.materials.facadeLow, len, h, true));
         bp.position.set(x0 + len / 2, S.plinth * MM + h / 2, -0.009); g.add(bp);
       }
@@ -411,7 +426,14 @@ export class KitchenScene {
     if (L.sink) this.sink(root, w);
     if (L.hob) this.hob(root, w);
     if (L.hood) this.hoodUnit(root, w, y0, d);
+    if (L.fridge) { // корпус встроенного холодильника (виден при открытых дверях)
+      const fm = this.mat.fridge || (this.mat.fridge = new THREE.MeshStandardMaterial({ color: '#f3f4f5', roughness: 0.35 }));
+      this.box(root, w - 2 * t - 0.01, L.fridge.h * MM, d - 0.04, fm, t + 0.005, L.fridge.y * MM, 0.01);
+      this.box(root, w - 2 * t - 0.03, 0.004, d - 0.08, this.mat.glass, t + 0.015, (L.fridge.y + 900) * MM, 0.03); }
     if (L.kind === 'up') this.box(root, w - 0.04, 0.006, 0.012, M.ledStrip, 0.02, y0 - 0.006, d - 0.06, false).receiveShadow = false;
+    // карниз до потолка (0–50 мм) — планка в цвет фасада над верхними шкафами и пеналами
+    if (S.cornice > 0 && (L.kind === 'up' || L.kind === 'tall')) { const c = S.cornice * MM, top = (L.y0 + L.h) * MM;
+      const cm = this.decorMat(L.row === 'up' ? mats.facadeUp : mats.facadeLow, w, c, true); this.box(root, w, c, 0.018, cm, 0, top, d); }
 
     const decor = L.row === 'up' ? mats.facadeUp : mats.facadeLow;
     const ft = S.facade * MM, vis = 0.0005; // фасад чуть уже — зазор 4 мм виден
@@ -439,11 +461,11 @@ export class KitchenScene {
         const R = f.hinge === 'R';
         pivot.position.set(R ? fx + fw : fx, fy, d); panel.position.set(R ? -fw / 2 : fw / 2, fh / 2, ft / 2);
         const up = L.kind === 'up' || (L.kind === 'tall' && fy > 1.0);
-        pivot.add(panel); pivot.add(this.handle(R ? -fw + 0.04 : fw - 0.04, up ? 0.12 : fh - 0.12, ft, true));
+        pivot.add(panel); if (!f.ant) pivot.add(this.handle(R ? -fw + 0.04 : fw - 0.04, up ? 0.12 : fh - 0.12, ft, true));
         this.openables.push({ obj: pivot, kind: 'door', sign: R ? 1 : -1 });
       } else if (f.kind === 'flap') {
         pivot.position.set(fx, fy + fh, d); panel.position.set(fw / 2, -fh / 2, ft / 2);
-        pivot.add(panel); pivot.add(this.handle(fw / 2, -fh + 0.035, ft, false));
+        pivot.add(panel); if (!f.ant) pivot.add(this.handle(fw / 2, -fh + 0.035, ft, false));
         this.openables.push({ obj: pivot, kind: 'flap' });
       } else if (f.kind === 'drawer') {
         panel.position.set(fx + fw / 2, fy + fh / 2, d + ft / 2); pivot.add(panel);
@@ -480,6 +502,18 @@ export class KitchenScene {
         rod.rotation.z = Math.PI / 2; rod.position.set(x + zw / 2, y + zh - 0.06, d / 2); rod.castShadow = true; root.add(rod);
       } else if (z.fill === 'dryer') this.dryerZone(root, x, y, zw, zh, d);
       else if (z.fill === 'basket') this.basket(root, x, y, zw, Math.min(zh - 0.02, 0.15), d);
+      else if (z.fill === 'panto') { // пантограф: штанга на рычагах под верхом зоны
+        const C = M.chrome, yy = y + zh - 0.12, rod = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, zw - 0.06, 16), C);
+        rod.rotation.z = Math.PI / 2; rod.position.set(x + zw / 2, yy, d * 0.55); root.add(rod);
+        for (const sx of [x + 0.02, x + zw - 0.02]) { const arm = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, d * 0.5), C); arm.position.set(sx, yy + 0.04, d * 0.3); arm.rotation.x = -0.25; root.add(arm); }
+      } else if (z.fill === 'trousers') { // брючница: рамка с перекладинами
+        const C = M.chrome, yy = y + Math.min(zh - 0.05, 0.6), bd = d - 0.08;
+        for (const sx of [x + 0.02, x + zw - 0.02]) { const s = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.03, bd), C); s.position.set(sx, yy, d / 2); root.add(s); }
+        for (let i = 0; i < 7; i++) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, zw - 0.04, 8), C); r.rotation.z = Math.PI / 2; r.position.set(x + zw / 2, yy, 0.05 + i * (bd - 0.02) / 6); root.add(r); }
+      } else if (z.fill === 'shoes') { // обувная полка: наклонная полка с бортиком
+        const sh = this.box(root, zw - 0.004, 0.016, d - 0.06, this.mat.white, x + 0.002, y + 0.08, 0.02); sh.rotation.x = 0.35;
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, zw - 0.02, 8), M.chrome); bar.rotation.z = Math.PI / 2; bar.position.set(x + zw / 2, y + 0.05, d - 0.05); root.add(bar);
+      }
       // ловушка для нажатия и подпись размера (видны только в режиме «Наполнение»)
       const pk = new THREE.Mesh(new THREE.BoxGeometry(zw - 0.004, zh - 0.004, d - 0.01), M.pick);
       pk.position.set(x + zw / 2, y + zh / 2, d / 2); pk.visible = !!this.fillMode;
@@ -704,15 +738,18 @@ export class KitchenScene {
       const div = document.createElement('div'); div.className = 'dim'; div.textContent = label;
       const o = new CSS2DObject(div); o.position.copy(a).add(b).multiplyScalar(0.5); grp.add(o); this.dimLabels.push({ o, prio, label });
     };
+    if (k.kind === 'kupe') { kupeDims(this, seg); return grp; }
     const P = (wall, a, y, z) => toWorld(k, wall, a, y, z);
     for (const m of this.lay.modules) {
-      const yy = m.row === 'up' ? S.upBottom + S.upH + 70 : S.plinth + S.lowH + S.top + 40;
+      // верхние до потолка — ширины подписываем под шкафами
+      const upY = S.upBottom + S.upH > k.room.ceiling - 150 ? S.upBottom - 60 : S.upBottom + S.upH + 70;
+      const yy = m.row === 'up' ? upY : S.plinth + S.lowH + S.top + 40;
       const zz = m.row === 'up' ? S.upD + 30 : S.topD + 40;
       seg(P(m.wall, m.a, yy, zz), P(m.wall, m.a + m.w, yy, zz), String(m.w));
     }
     for (const wall of wallsOf(k)) if (wall !== 'I') seg(P(wall, 0, 15, S.topD + 250), P(wall, Wl[wall], 15, S.topD + 250), String(Wl[wall]), 3);
     const hw = k.shape === 'U' ? 'C' : 'A', ha = Wl[hw];
-    const hs = [0, S.plinth, S.plinth + S.lowH, S.plinth + S.lowH + S.top, S.upBottom, S.upBottom + S.upH, k.room.ceiling];
+    const hs = [0, S.plinth, S.plinth + S.lowH, S.plinth + S.lowH + S.top, S.upBottom, ...(S.upAnt ? [S.upBottom + S.upMain] : []), S.upBottom + S.upH, k.room.ceiling].filter((v, i, a) => i === 0 || v > a[i - 1]);
     for (let i = 0; i < hs.length - 1; i++) seg(P(hw, ha + 90, hs[i], 330), P(hw, ha + 90, hs[i + 1], 330), String(hs[i + 1] - hs[i]), 2);
     seg(P(hw, ha + 260, 0, 330), P(hw, ha + 260, k.room.ceiling, 330), String(k.room.ceiling), 3);
     return grp;
@@ -720,6 +757,7 @@ export class KitchenScene {
 
   // ---------- кадры для «Листа для клиента» ----------
   calloutAnchors(open, names) {
+    if (this.k.kind === 'kupe') return kupeCallouts(this, open);
     const k = this.k, S = k.sizes, out = [], seen = new Set();
     const add = (key, text, wall, a, y, z) => { if (seen.has(key)) return; seen.add(key); out.push({ text, p: new THREE.Vector3(...toWorld(k, wall, a, y, z)).multiplyScalar(MM) }); };
     const topY = S.plinth + S.lowH + S.top;
@@ -731,7 +769,10 @@ export class KitchenScene {
         if (m.oven) { add('hob', 'Варочная панель', m.wall, c, topY + 5, 300); add('oven', 'Духовой шкаф', m.wall, c, m.y0 + m.h - 250, m.d + 20); }
         if (m.hood) { add('lift', 'Подъёмник', m.wall, c, m.y0 + m.h - 40, m.d + 200); add('hoodu', 'Вытяжка встроенная', m.wall, c, m.y0 - 40, m.d - 20); }
         if (m.type === 'drawers') add('dr', 'Ящики с доводчиком', m.wall, c, m.y0 + m.h - 80, m.d + 300);
-        if (m.type === 'tall') add('tall', 'Пенал с полками', m.wall, c, m.y0 + m.h * 0.75, m.d - 100);
+        if (m.type === 'tall') add('tall', 'Пенал с полками', m.wall, c, m.y0 + m.h * 0.6, m.d - 100);
+        if (m.type === 'col_fridge') add('fridge', 'Холодильник встроенный', m.wall, c, m.y0 + 1100, m.d - 60);
+        if (m.type === 'col_oven') add('ovencol', 'Духовка и СВЧ в колонне', m.wall, c, m.y0 + 1000, m.d + 30);
+        const af = m.facades.find(f => f.ant); if (af) add('ant', af.kind === 'flap' ? 'Антресоль с подъёмником' : 'Антресоль до потолка', m.wall, m.a + af.x + af.w / 2, af.y + af.h / 2, m.d + 150);
         if (m.type === 'corner') add('corner', 'Угловой модуль', m.wall, m.a + (m.blind === 'R' ? 200 : m.w - 200), m.y0 + m.h / 2, m.d - 50);
         for (const z of m.zones || []) {
           const zc = toWorld; void zc;
@@ -810,7 +851,9 @@ export class KitchenScene {
       const hits = rc.intersectObject(this.kitchen, true);
       if (this.fillMode) { const zh = hits.find(h => h.object.userData.zone); this.onZonePick?.(zh ? zh.object.userData.zone : null); return; }
       const hit = hits[0];
-      let o = hit?.object; while (o && o.userData.modIdx === undefined) o = o.parent;
+      let o = hit?.object;
+      for (let q = o; q; q = q.parent) if (q.userData.kupePart || q.userData.kupeDoor !== undefined) { this.onKupePick?.(q.userData.kupePart || { door: q.userData.kupeDoor, part: 0 }); return; }
+      while (o && o.userData.modIdx === undefined) o = o.parent;
       this.onPick?.(o ? o.userData.modIdx : -1);
     });
   }
@@ -832,12 +875,12 @@ export class KitchenScene {
   entryView() {
     const box = new THREE.Box3().setFromObject(this.kitchen), c = box.getCenter(new THREE.Vector3());
     const target = new THREE.Vector3(c.x, 1.0, c.z);
-    const dir = (this.k.shape === 'U' ? new THREE.Vector3(0.18, 0.36, 1) : new THREE.Vector3(0.66, this.camera.aspect < 0.9 ? 0.5 : 0.3, 0.72)).normalize();
+    const dir = (this.k.shape === 'U' ? new THREE.Vector3(0, 0.36, 1) : new THREE.Vector3(0.66, this.camera.aspect < 0.9 ? 0.5 : 0.3, 0.72)).normalize();
     const xR = 0.92 - 2 * (this.insets.right || 0) / (this.container.clientWidth || 1);
     const H = this.container.clientHeight || 1, yTop = 1 - 2 * this.insets.top / H - 0.04, yBot = -1 + 2 * this.insets.bottom / H + 0.04;
     // точки — углы самих модулей (у Г-кухни пустой угол коробки не учитываем)
-    const pts = [];
-    for (const m of this.lay.modules) for (const [aa, zz] of [[m.a, 0], [m.a + m.w, 0], [m.a, m.d + 40], [m.a + m.w, m.d + 40]])
+    const pts = (this.lay.fitPts || []).map(p => new THREE.Vector3(...p).multiplyScalar(MM));
+    if (!this.lay.fitPts) for (const m of this.lay.modules) for (const [aa, zz] of [[m.a, 0], [m.a + m.w, 0], [m.a, m.d + 40], [m.a + m.w, m.d + 40]])
       for (const yy of [m.row === 'up' ? m.y0 : 0, m.y0 + m.h]) pts.push(new THREE.Vector3(...toWorld(this.k, m.wall, aa, yy, zz)).multiplyScalar(MM));
     const cam = this.camera.clone(); let hi = 25;
     const place = dd => { cam.position.copy(target).addScaledVector(dir, dd); cam.lookAt(target); cam.updateMatrixWorld(); };
@@ -907,6 +950,7 @@ export class KitchenScene {
       if (o.kind === 'door') o.obj.rotation.y = o.sign * e * THREE.MathUtils.degToRad(100);
       else if (o.kind === 'flap') o.obj.rotation.x = -e * THREE.MathUtils.degToRad(95);
       else if (o.kind === 'drawer') o.obj.position.z = e * o.ext;
+      else if (o.kind === 'slide') o.obj.position.x = o.x0 + e * o.dx;   // дверь купе едет по рельсу
     }
   }
   jump(open) { this.openT = this.openTarget = open ? 1 : 0; this.applyOpen(); }

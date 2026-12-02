@@ -92,7 +92,7 @@ export function renderPlan(svg, k, lay, { row = 'low', selected = -1, onPick = (
 // вид стены спереди: нижний и верхний ряд
 export function renderWall(svg, k, lay, wall, { selected = -1, onPick = () => {}, dims = false, decors = null } = {}) {
   svg.innerHTML = '';
-  const S = k.sizes, r = runOf(k, wall), len = r.len, top = S.upBottom + S.upH + 150;
+  const S = k.sizes, r = runOf(k, wall), len = r.len, top = Math.max(S.upBottom + S.upH, k.room.ceiling) + 150;
   const e = (a, w) => wall === 'B' ? len - a - w : a;     // слева направо, как видно из комнаты
   const Y = y => top - y;
   svg.setAttribute('viewBox', dims ? `-200 -260 ${len + 760} ${top + 560}` : `-120 -40 ${len + 240} ${top + 200}`);
@@ -115,7 +115,7 @@ export function renderWall(svg, k, lay, wall, { selected = -1, onPick = () => {}
     if (dims) dimLine(svg, e(m.a, m.w), m.row === 'up' ? Y(m.y0 + m.h) - 110 : top + 110, e(m.a, m.w) + m.w, m.row === 'up' ? Y(m.y0 + m.h) - 110 : top + 110, String(m.w), m.row === 'up' ? 1 : -1);
   }
   if (dims) {
-    const S2 = k.sizes, hs = [0, S2.plinth, S2.plinth + S2.lowH, S2.plinth + S2.lowH + S2.top, S2.upBottom, S2.upBottom + S2.upH], X = len + 160;
+    const S2 = k.sizes, hs = [0, S2.plinth, S2.plinth + S2.lowH, S2.plinth + S2.lowH + S2.top, S2.upBottom, ...(S2.upAnt ? [S2.upBottom + S2.upMain] : []), S2.upBottom + S2.upH].filter((v, i, a) => i === 0 || v > a[i - 1]), X = len + 160;
     for (let i = 0; i < hs.length - 1; i++) dimLine(svg, X, Y(hs[i]), X, Y(hs[i + 1]), String(hs[i + 1] - hs[i]), 1, 60);
     dimLine(svg, X + 260, Y(0), X + 260, Y(k.room.ceiling), String(k.room.ceiling), 1, 70);
     el('line', { x1: 0, y1: Y(k.room.ceiling), x2: len, y2: Y(k.room.ceiling), class: 'ceil' }, svg);
