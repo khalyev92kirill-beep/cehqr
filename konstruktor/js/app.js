@@ -14,13 +14,21 @@ const $ = id => document.getElementById(id);
 const [k0, decorsJson, modelsCfg, firmLocal] = await Promise.all(['kitchen', 'decors', 'models', 'firm'].map(n => fetch(`./data/${n}.json`).then(r => r.json())));
 // ---------- связь с фирмой (Work24link): ?f=КОД → konsCfg; адрес сервера — как у страницы заявки /z/ (../config.json → stagesUrl) ----------
 const FIRM = ((/[?&]f=([A-Za-z0-9]{5,8})(?:&|$)/.exec(location.search) || [])[1] || '').toUpperCase();
-let URLS = '', CFG = null, CFG_ERR = '';
+let URLS = '', CFG = null, CFG_ERR = '', CFG_STATE = 'none';   // none | cache | loading | fresh | error
 const api = qq => URLS + (URLS.indexOf('?') >= 0 ? '&' : '?') + qq + (FIRM ? '&firm=' + FIRM : '');
 try { const c = await fetch('../config.json', { cache: 'no-cache' }).then(r => r.json()); URLS = (c && c.stagesUrl) || ''; } catch { }
-if (URLS && FIRM) {
-  try { CFG = await fetch(api('action=konsCfg'), { cache: 'no-cache' }).then(r => r.json()); if (!CFG || !CFG.ok) { CFG_ERR = (CFG && CFG.error) || 'cfg'; CFG = null; } }
-  catch { CFG_ERR = 'net'; CFG = null; }
+// ответ konsCfg храним в браузере (своя запись на каждый код фирмы): показываем сразу, а свежий подгружаем параллельно.
+// Сервер отвечает медленно (5–8 с) — 3D не ждёт его. Сохранённое старше суток не показываем.
+const CKEY = 'w24-kons-cfg-' + FIRM, HOUR = 3600e3, DAY = 24 * HOUR;
+const lsGet = key => { try { return localStorage.getItem(key); } catch { return null; } };
+const lsSet = (key, v) => { try { localStorage.setItem(key, v); } catch { } };
+const lsDel = key => { try { localStorage.removeItem(key); } catch { } };
+function readCfgCache() {
+  if (!FIRM) return null;
+  try { const o = JSON.parse(lsGet(CKEY) || 'null'); return o && typeof o.t === 'number' && o.cfg && o.cfg.ok === true && o.f === FIRM ? o : null; } catch { return null; }
 }
+let cfgCache = readCfgCache();
+if (cfgCache && Date.now() - cfgCache.t < DAY) { CFG = cfgCache.cfg; CFG_STATE = 'cache'; } else cfgCache = null;
 const GROUP_FOR = { front: 'facade', body: 'corpus', top: 'top', apron: 'apron' };
 const DEF_LOOK = { facade: { rough: 0.55, cc: 0.2 }, corpus: { rough: 0.6, cc: 0 }, top: { rough: 0.5, cc: 0.4 }, apron: { rough: 0.5, cc: 0.3 } };
 // декоры: фирмы (из номенклатуры, с картинкой) или запасные свои; цен у запасных нет
@@ -36,9 +44,17 @@ function decorsFromCfg(list) {
   }
   return out;
 }
-const firmDecors = CFG ? decorsFromCfg(CFG.decors) : [];
-const decorList = [...firmDecors];
-for (const kind of ['facade', 'corpus', 'top', 'apron']) if (!decorList.some(d => d.for.includes(kind))) decorList.push(...decorsJson.list.filter(d => d.for.includes(kind)).map(d => ({ ...d, for: [kind], fallback: true })));
+let firmDecors = [], decorList = [], decors = {}, prices = null, SEND_ON = false;
+// всё, что зависит от ответа фирмы, пересчитываем здесь (и при первом показе, и когда пришёл свежий ответ)
+function deriveCfg() {
+  firmDecors = CFG ? decorsFromCfg(CFG.decors) : [];
+  decorList = [...firmDecors];
+  for (const kind of ['facade', 'corpus', 'top', 'apron']) if (!decorList.some(d => d.for.includes(kind))) decorList.push(...decorsJson.list.filter(d => d.for.includes(kind)).map(d => ({ ...d, for: [kind], fallback: true })));
+  prices = CFG && CFG.showPrice !== false ? pricesFromCfg(CFG.prices) : null;
+  SEND_ON = !!(URLS && FIRM && CFG && CFG.on !== false);
+  // уже загруженные картинки не грузим заново: переносим их в новые записи с тем же id и той же картинкой
+  const old = decors; decors = Object.fromEntries(decorList.map(d => { const o = old[d.id]; if (o && o._set && o.img === d.img && o.tex === d.tex) { d._set = o._set; d.thumbUrl = o.thumbUrl; } return [d.id, d]; }));
+}
 // цены: только из konsCfg (уже клиентские цены фирмы); нет — «Цены уточнит мастер», ничего не выдумываем
 function pricesFromCfg(pr) {
   if (!pr) return null;
@@ -48,8 +64,7 @@ function pricesFromCfg(pr) {
     furnitura: Object.fromEntries(['petlya', 'napravlyayushchie', 'ruchka', 'podemnik', 'sushka', 'opora', 'polkoderzhatel', 'shtanga', 'korzina'].map(x => [x, g(x)])),
     sborka_procent: pr.works ? pr.works.assembly : undefined, dostavka: pr.works ? pr.works.delivery : undefined };
 }
-const prices = CFG && CFG.showPrice !== false ? pricesFromCfg(CFG.prices) : null;
-const SEND_ON = !!(URLS && FIRM && CFG && CFG.on !== false);
+deriveCfg();
 // ---------- проект по ссылке: состояние лежит в адресе (#p=…) ----------
 const b64u = u8 => btoa(String.fromCharCode(...u8)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
@@ -64,22 +79,25 @@ if (hp || hj) { try { const st = hp ? await unpack(hp) : JSON.parse(new TextDeco
   catch (e) { console.warn('ссылка на проект не прочиталась', e); } }
 if (!k.project) { const d = new Date(), p2 = n => String(n).padStart(2, '0');
   k.project = { no: `К-${String(d.getFullYear()).slice(2)}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${Math.floor(100 + Math.random() * 900)}`, date: d.toISOString().slice(0, 10) }; }
-k.firm = CFG && CFG.firm ? CFG.firm : (FIRM ? {} : firmLocal);
+function setFirm() { k.firm = CFG && CFG.firm ? CFG.firm : (FIRM ? {} : firmLocal); document.title = 'Конструктор кухни' + (k.firm && k.firm.name ? ' — ' + k.firm.name : ''); }
+setFirm();
 const projectState = () => ({ v: 1, shape: k.shape, room: k.room, options: k.options, materials: k.materials, modules: k.modules, project: k.project });
 async function shareUrl() {
   const url = location.origin + location.pathname + (FIRM ? '?f=' + FIRM : '') + '#p=' + await pack(projectState()); history.replaceState(null, '', url); return url;
 }
-const decors = Object.fromEntries(decorList.map(d => [d.id, d]));
-// выбранные цвета должны быть из списка фирмы
-for (const [slot, kind] of [['facadeLow', 'facade'], ['facadeUp', 'facade'], ['corpus', 'corpus'], ['top', 'top'], ['apron', 'apron']]) {
-  if (!(k.materials[slot] && decors[k.materials[slot]] && decors[k.materials[slot]].for.includes(kind))) {
-    const list = decorList.filter(d => d.for.includes(kind));
+// выбранные цвета должны быть из списка фирмы; выбранный и ещё существующий — не трогаем (без «прыжков»)
+function pickMaterials() {
+  let changed = false;
+  for (const [slot, kind] of [['facadeLow', 'facade'], ['facadeUp', 'facade'], ['corpus', 'corpus'], ['top', 'top'], ['apron', 'apron']]) {
+    if (k.materials[slot] && decors[k.materials[slot]] && decors[k.materials[slot]].for.includes(kind)) continue;
+    const list = decorList.filter(d => d.for.includes(kind)); if (!list.length) continue;
     const want = k0.materials[slot], pick = list.find(d => d.id === want || d.id.split(':')[1] === want || d.id.split(':')[1]?.split('-')[0] === want)
       || (['facadeUp', 'corpus'].includes(slot) ? list.find(d => /бел/i.test(d.name)) : null) || list[0];
-    k.materials = { ...k.materials, [slot]: pick.id };
+    k.materials = { ...k.materials, [slot]: pick.id }; changed = true;
   }
+  return changed;
 }
-document.title = 'Конструктор кухни' + (k.firm && k.firm.name ? ' — ' + k.firm.name : '');
+pickMaterials();
 if (q.get('shape')) k.shape = q.get('shape');
 // проба модели без правки файла: ?model_oven=assets/models/oven.glb
 for (const key of Object.keys(modelsCfg)) if (q.get('model_' + key)) modelsCfg[key] = q.get('model_' + key);
@@ -147,9 +165,11 @@ function refresh({ rebuild = true } = {}) {
   price = prices ? computePrice(k, lay, prices, decors) : null;
   const W = k.room.walls, ws = wallsOf(k);
   $('sub').textContent = `${SHAPES[k.shape]} · ${ws.filter(w => w !== 'I').map(w => W[w]).join(' × ')} мм`;
-  $('priceRange').textContent = price ? `от ${rub(price.ot)} до ${rub(price.do)}` : 'Цены уточнит мастер';
-  $('priceLbl').textContent = price ? 'Примерная цена · ориентир' : (CFG_ERR === 'link' ? 'Ссылка фирмы не работает' : 'Цена');
+  const loadingPrice = !price && CFG_STATE === 'loading';
+  $('priceRange').textContent = price ? `от ${rub(price.ot)} до ${rub(price.do)}` : loadingPrice ? 'Загружаем цены фирмы…' : 'Цены уточнит мастер';
+    $('priceLbl').textContent = price ? 'Примерная цена · ориентир' : (CFG_ERR === 'link' ? 'Ссылка фирмы не работает' : 'Цена');
   $('priceMore').hidden = !price;
+  $('bSend').hidden = !SEND_ON;
   if (!ws.includes(curWall)) curWall = ws[0];
   render2d();
   if (rebuild) rebuild3d().then(() => ks.setSelected(selIdx()));
@@ -206,7 +226,6 @@ $('bDims').onclick = () => setDims(!dims);
 $('bEntry').onclick = () => ks.setView('entry');
 $('bPrice').onclick = () => { if (price) openSheet('price'); };
 $('bSend').onclick = () => openSheet('send');
-$('bSend').hidden = !SEND_ON;
 $('steps').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.s === 'list') openList(); else openSheet(b.dataset.s); };
 async function openList() {
   const el = $('list'); el.hidden = false; document.body.classList.add('listing');
@@ -360,7 +379,7 @@ addEventListener('resize', insets);
 
 // ---------- старт ----------
 refresh({ rebuild: false });
-insets(); await new Promise(r => requestAnimationFrame(r));
+insets(); await new Promise(r => requestAnimationFrame(r)); window.__tPaint = Math.round(performance.now()); // цена и панели уже на экране, 3D ещё строится
 await rebuild3d();
 setDims(q.get('dims') === '1');
 if (q.get('open') === '1') setOpen(true, true);
@@ -411,7 +430,30 @@ $('sheetBody').addEventListener('submit', async e => {
     err(j && j.error === 'busy' ? (j.msg || 'Сейчас много заявок — позвоните по телефону фирмы.') : (ERR[j && j.error] || 'Не отправилось. Проверьте интернет и попробуйте ещё раз.'));
   } catch (x) { SENDING = false; go.disabled = false; go.textContent = 'Отправить'; err('Не отправилось. Проверьте интернет и попробуйте ещё раз.'); console.warn(x); }
 });
-if (CFG_ERR === 'link') toast('Ссылка фирмы не работает — цены и отправка недоступны');
-if (CFG && CFG.on === false) toast('Фирма сейчас не принимает заявки — позвоните' + (k.firm.phone ? ' ' + k.firm.phone : ''));
+// ---------- свежий ответ фирмы (stale-while-revalidate) ----------
+function applyCfg() {
+  deriveCfg(); setFirm(); pickMaterials(); ks.decors = decors; refresh();
+  if (sheetName === 'colors' || sheetName === 'send') openSheet(sheetName, true);
+}
+async function loadCfg() {
+  if (!URLS || !FIRM) { window.__cfgState = CFG_STATE; return; }
+  if (!CFG) { CFG_STATE = 'loading'; refresh({ rebuild: false }); }
+  let j = null, err = '';
+  try { j = await fetch(api('action=konsCfg'), { cache: 'no-cache' }).then(r => r.json()); if (!j || !j.ok) { err = (j && j.error) || 'cfg'; j = null; } }
+  catch { err = 'net'; }
+  if (j) {
+    const same = CFG && JSON.stringify(CFG) === JSON.stringify(j);
+    lsSet(CKEY, JSON.stringify({ t: Date.now(), f: FIRM, cfg: j }));
+    CFG_STATE = 'fresh'; CFG_ERR = '';
+    if (!same) { CFG = j; applyCfg(); window.__cfgApplied = (window.__cfgApplied || 0) + 1; }
+    if (CFG.on === false) toast('Фирма сейчас не принимает заявки — позвоните' + (k.firm.phone ? ' ' + k.firm.phone : ''));
+  } else if (err === 'link') {          // такой фирмы нет — сохранённое не показываем
+    lsDel(CKEY); CFG = null; CFG_ERR = 'link'; CFG_STATE = 'error'; applyCfg(); toast('Ссылка фирмы не работает — цены и отправка недоступны');
+  } else {                              // сервер не ответил — остаётся сохранённое (если оно не старше суток)
+    CFG_ERR = err; CFG_STATE = 'error'; if (!CFG) refresh({ rebuild: false });
+  }
+  window.__cfgState = CFG_STATE;
+}
+window.__cfgDone = loadCfg();
 const L = $('loader'); if (q.has('snap')) L.remove(); else { L.style.opacity = 0; setTimeout(() => L.remove(), 450); }
 window.__ready = true;
