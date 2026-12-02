@@ -23,7 +23,7 @@ function decorFill(svg, id, dc) {
   if (!dc) return '#dcd9d3'; if (!dc.tex && !dc.img) return /^#[0-9a-f]{3,8}$/i.test(dc.color || '') ? dc.color : '#dcd9d3';
   let defs = svg.querySelector('defs') || el('defs', {}, svg); const pid = 'p_' + id;
   if (!svg.querySelector('#' + CSS.escape(pid))) { const p = el('pattern', { id: pid, patternUnits: 'userSpaceOnUse', width: 700, height: 700 }, defs);
-    el('image', { href: dc.tex ? 'assets/thumbs/' + dc.tex + '.jpg' : dc.img, width: 700, height: 700, preserveAspectRatio: 'none', style: `filter:saturate(${dc.sat ?? 1}) brightness(${dc.bright ?? 1})` }, p); }
+    el('image', { href: dc.tex ? 'assets/thumbs/' + dc.tex + '.jpg' : (dc.thumbUrl || dc.img), width: 700, height: 700, preserveAspectRatio: 'none', style: `filter:saturate(${dc.sat ?? 1}) brightness(${dc.bright ?? 1})` }, p); }
   return `url(#${pid})`;
 }
 

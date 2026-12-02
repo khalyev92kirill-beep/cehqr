@@ -5,7 +5,7 @@ import { computePrice, rub } from './price.js';
 import { makeSheetJpeg, ONE_P } from './list.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cssUrl = u => String(u || '').replace(/["'()\\\s<>]/g, c => encodeURIComponent(c));
-const thumbOf = d => d.tex ? `assets/thumbs/${d.tex}.jpg` : d.img;
+const thumbOf = d => d.tex ? `assets/thumbs/${d.tex}.jpg` : (d.thumbUrl || d.img);
 import { KitchenScene } from './scene.js';
 import { renderPlan, renderWall } from './plan2d.js';
 
@@ -30,7 +30,8 @@ function decorsFromCfg(list) {
     const kind = GROUP_FOR[d.group]; if (!kind || (!d.img && !d.color)) continue;
     const okImg = !d.img || /^(https:\/\/|assets\/|\.\/assets\/)/.test(d.img);   // картинки — только https (или свои файлы)
     if (!okImg) continue;
-    out.push({ id: d.group + ':' + d.id, name: String(d.name || '').slice(0, 60), brand: '', group: d.priceGroup || '', img: d.img || '', color: d.color || '',
+    const imgId = typeof d.imgId === 'string' && /^[A-Za-z0-9_-]{5,80}$/.test(d.imgId) ? d.imgId : '';
+    out.push({ id: d.group + ':' + d.id, name: String(d.name || '').slice(0, 60), brand: '', group: d.priceGroup || '', img: d.img || '', imgId, color: d.color || '',
       size: d.size || 0.8, sat: 1, for: [kind], ...DEF_LOOK[kind] });
   }
   return out;
@@ -103,7 +104,16 @@ const selIdx = () => selRef ? k.modules.indexOf(selRef) : -1;
 // ---------- 3D ----------
 const weak = q.get('q') === 'low' || (Math.min(screen.width, screen.height) < 500 && (navigator.hardwareConcurrency || 4) <= 4);
 const num = n => q.has(n) ? +q.get(n) : undefined;
-const ks = new KitchenScene($('view'), { lowQuality: weak, noAdapt: q.has('snap'), exposure: num('exp'), env: num('env'), sun: num('sun'), spot: num('spot'), under: num('under'), ao: num('ao') });
+// запасной путь картинки декора: GET konsImg&id=… → {ok, mime, b64} → Blob → адрес для текстуры
+async function imgFallback(dc) {
+  if (!URLS || !FIRM || !dc.imgId) return null;
+  try { const j = await fetch(api('action=konsImg&id=' + encodeURIComponent(dc.imgId)), { cache: 'force-cache' }).then(r => r.json());
+    if (!j || !j.ok || typeof j.b64 !== 'string' || !/^image\/(png|jpe?g|webp|gif)$/i.test(j.mime || '')) return null;
+    const bin = atob(j.b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return URL.createObjectURL(new Blob([u8], { type: j.mime }));
+  } catch { return null; }
+}
+const ks = new KitchenScene($('view'), { imgFallback, lowQuality: weak, noAdapt: q.has('snap'), exposure: num('exp'), env: num('env'), sun: num('sun'), spot: num('spot'), under: num('under'), ao: num('ao') });
 await ks.init(decors, modelsCfg);
 ks.onPick = idx => select(idx >= 0 ? k.modules[idx] : null, true);
 // ---------- наполнение ----------

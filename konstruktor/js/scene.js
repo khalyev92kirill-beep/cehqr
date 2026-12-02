@@ -96,7 +96,9 @@ export class KitchenScene {
   async ensureDecor(id) {
     const dc = this.decors[id]; if (!dc || dc._set || !(dc.tex || dc.img)) return;
     if (!dc.tex) { // декор фирмы: одна картинка (из номенклатуры), без карт рельефа
-      const map = await this.loadTex(dc.img, { sat: dc.sat ?? 1, tint: dc.tint, bright: dc.bright ?? 1 });
+      let map = dc.img ? await this.loadTex(dc.img, { sat: dc.sat ?? 1, tint: dc.tint, bright: dc.bright ?? 1 }) : null;
+      // не загрузилась (нет CORS или нет связи) — берём ту же картинку через сервер фирмы (konsImg)
+      if (!map && dc.imgId && this.opts.imgFallback) { const u = await this.opts.imgFallback(dc); if (u) { map = await this.loadTex(u); dc.thumbUrl = u; } }
       if (map) map.colorSpace = THREE.SRGBColorSpace; dc._set = map ? { map } : null; return;
     }
     // по умолчанию сжатые .webp (<имя>_<карта>.webp); купленные сканы можно класть и как jpg: ext: 'jpg', res: '2k'

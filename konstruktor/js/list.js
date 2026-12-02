@@ -4,7 +4,7 @@
 import { renderPlan, renderWall } from './plan2d.js';
 import { wallsOf, runOf, SHAPES, WALL_NAMES } from './model.js';
 import { rub, computePrice } from './price.js';
-const thumbOf = d => d.tex ? `assets/thumbs/${d.tex}.jpg` : d.img;
+const thumbOf = d => d.tex ? `assets/thumbs/${d.tex}.jpg` : (d.thumbUrl || d.img);
 const cssUrl = u => String(u || '').replace(/["'()\\\s<>]/g, c => encodeURIComponent(c));
 // цен нет (фирма не показывает) — для списка фурнитуры считаем только количество
 const ONE = new Proxy({}, { get: (t, key) => key === 'razbros' ? { ot: 1, do: 1 } : key === 'stoleshnica_ostrov_k' ? 1 : new Proxy({}, { get: () => 1 }) });
