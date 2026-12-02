@@ -9,12 +9,14 @@ const thumbOf = d => d.tex ? `assets/thumbs/${d.tex}.jpg` : (d.thumbUrl || d.img
 import { KitchenScene } from './scene.js';
 import { renderPlan, renderWall } from './plan2d.js';
 // изделия кроме кухни — в своих файлах (план: docs/zadaniya/2026-12-03-konstruktor-shkafy-plan.md)
-import { KUPE, sanitizeKupe, layoutKupe, priceKupe, setDoors, setSections, autoDoors, alignToDoors, SAMPLES } from './items/kupe.js';
+import { INSERT_KINDS, KUPE, sanitizeKupe, layoutKupe, priceKupe, setDoors, setSections, autoDoors, alignToDoors, SAMPLES } from './items/kupe.js';
 import { renderKupeWall, renderKupePlan } from './items/kupe2d.js';
 import { kupeSheet } from './items/kupe-ui.js';
 import { ITEMS } from './items/index.js';
 import { setPanels, autoPanels } from './items/peregorodka.js';
 import { GAR, autoWall as garAutoWall, garPreset } from './items/garderob.js';
+import { autoSecs, rasPreset, antOf } from './items/raspashnoy.js';
+import { fixGrid, autoCols, autoRows } from './items/stellazh.js';
 
 const q = new URLSearchParams(location.search);
 const $ = id => document.getElementById(id);
@@ -45,7 +47,7 @@ if (MULTI) {   // выбранный раньше город и сохранён
 }
 let cfgCache = FKEY ? readCfgCache() : null;
 if (cfgCache && Date.now() - cfgCache.t < DAY) { CFG = cfgCache.cfg; CFG_STATE = 'cache'; } else cfgCache = null;
-const KUPE_KEYS = ['kupe_rels_verh', 'kupe_rels_niz', 'kupe_rolik', 'kupe_stopor', 'kupe_uplotnitel', 'plenka_bezop', 'pantograf', 'bryuchnica', 'obuvnica', 'peregorodka_podves'];
+const KUPE_KEYS = ['kupe_rels_verh', 'kupe_rels_niz', 'kupe_rolik', 'kupe_stopor', 'kupe_uplotnitel', 'plenka_bezop', 'pantograf', 'bryuchnica', 'obuvnica', 'peregorodka_podves', 'konfirmat', 'krepl_stena'];
 const GROUP_FOR = { front: 'facade', body: 'corpus', top: 'top', apron: 'apron', insert: 'insert', profile: 'profile' };
 const DEF_LOOK = { facade: { rough: 0.55, cc: 0.2 }, corpus: { rough: 0.6, cc: 0 }, top: { rough: 0.5, cc: 0.4 }, apron: { rough: 0.5, cc: 0.3 } };
 // декоры: фирмы (из номенклатуры, с картинкой) или запасные свои; цен у запасных нет
@@ -56,7 +58,7 @@ function decorsFromCfg(list) {
     const okImg = !d.img || /^(https:\/\/|assets\/|\.\/assets\/)/.test(d.img);   // картинки — только https (или свои файлы)
     if (!okImg) continue;
     const imgId = typeof d.imgId === 'string' && /^[A-Za-z0-9_-]{5,80}$/.test(d.imgId) ? d.imgId : '';
-    out.push({ id: d.group + ':' + d.id, name: String(d.name || '').slice(0, 60), brand: '', group: d.priceGroup || '', img: d.img || '', imgId, color: d.color || '', ...(['mirror', 'mirror_dark', 'glass'].includes(d.insert) ? { insert: d.insert } : {}),
+    out.push({ id: d.group + ':' + d.id, name: String(d.name || '').slice(0, 60), brand: '', group: d.priceGroup || '', img: d.img || '', imgId, color: d.color || '', ...(insKind(d) ? { insert: insKind(d) } : {}),
       size: d.size || 0.8, sat: 1, for: [kind], ...DEF_LOOK[kind] });
   }
   return out;
@@ -83,17 +85,20 @@ function pricesFromCity(pr, which) {
   const num = o => (o && typeof o[which] === 'number' && o[which] >= 0) ? o[which] : undefined;
   const G = pr.groups || {}, grp = key => new Proxy({}, { get: () => num(G[key]) });
   const fx = key => num((pr.fix || {})[key]), W = pr.works || {};
-  return { korpus_m2: grp('body'), fasad_m2: grp('front'), stoleshnica_mp: grp('top'), fartuk_mp: grp('apron'), vstavka_m2: grp('insert'), profil_mp: grp('profile'), kromka_mp: fx('kromka'), stoleshnica_ostrov_k: 1.5,
+  return { korpus_m2: grp('body'), fasad_m2: grp('front'), stoleshnica_mp: grp('top'), fartuk_mp: grp('apron'), vstavka_m2: grp('insert'), profil_mp: grp('profile'), kromka_mp: fx('kromka'), kromka2_mp: fx('kromka2'), stoleshnica_ostrov_k: 1.5,
     zadnyaya_m2: fx('zadnyaya'), cokol_mp: fx('cokol'),
     furnitura: Object.fromEntries(['petlya', 'napravlyayushchie', 'ruchka', 'podemnik', 'sushka', 'opora', 'polkoderzhatel', 'shtanga', 'korzina', 'tolkatel', ...KUPE_KEYS].map(x => [x, fx(x)])),
     sborka_procent: num(W.assembly), dostavka: num(W.delivery), razbros: { ot: 1, do: 1 } };
 }
 // цены: только из konsCfg (уже клиентские цены фирмы); нет — «Цены уточнит мастер», ничего не выдумываем
+// вид вставки купе: от сервера (insert) или по началу id (zerkd/zerk/stek/lakob — так id ставит приложение)
+const INS_ID = { zerkd: 'mirror_dark', zerk: 'mirror', stek: 'glass', lakob: 'lakobel' };
+function insKind(d) { if (INSERT_KINDS.includes(d.insert)) return d.insert; if (d.group !== 'insert') return ''; const m = /^(zerkd|zerk|stek|lakob)/.exec(String(d.id || '')); return m ? INS_ID[m[1]] : ''; }
 function pricesFromCfg(pr) {
   if (!pr) return null;
   const flat = {}; for (const [key, v] of Object.entries(pr)) if (key !== 'works' && v && typeof v.price === 'number') flat[key] = v.price;
   const g = key => (pr[key] && typeof pr[key].price === 'number') ? pr[key].price : undefined;
-  return { korpus_m2: flat, fasad_m2: flat, stoleshnica_mp: flat, fartuk_mp: flat, vstavka_m2: flat, profil_mp: flat, kromka_mp: g('kromka'), stoleshnica_ostrov_k: 1.5, zadnyaya_m2: g('zadnyaya'), cokol_mp: g('cokol'),
+  return { korpus_m2: flat, fasad_m2: flat, stoleshnica_mp: flat, fartuk_mp: flat, vstavka_m2: flat, profil_mp: flat, kromka_mp: g('kromka'), kromka2_mp: g('kromka2'), stoleshnica_ostrov_k: 1.5, zadnyaya_m2: g('zadnyaya'), cokol_mp: g('cokol'),
     furnitura: Object.fromEntries(['petlya', 'napravlyayushchie', 'ruchka', 'podemnik', 'sushka', 'opora', 'polkoderzhatel', 'shtanga', 'korzina', 'tolkatel', ...KUPE_KEYS].map(x => [x, g(x)])),
     sborka_procent: pr.works ? pr.works.assembly : undefined, dostavka: pr.works ? pr.works.delivery : undefined };
 }
@@ -227,7 +232,7 @@ function refresh({ rebuild = true } = {}) {
   const I = ITEMS[k.kind], calc = P => I ? I.price(k, lay, P, decors) : computePrice(k, lay, P, decors);
   lay = I ? I.layout(k) : layoutKitchen(k);
   document.querySelector('.title b').textContent = I ? I.title : 'Ваша кухня';
-  $('bFill').hidden = k.kind === 'peregorodka';   // у перегородки нет наполнения
+  $('bFill').style.display = k.kind === 'peregorodka' || k.kind === 'stellazh' ? 'none' : '';   // у перегородки и стеллажа нет наполнения
   if (MULTI && prices) { const pf = calc(prices.from), pt = calc(prices.to);
     price = { ...pt, multi: true, from: pf, ot: pf.total, do: pt.total, missing: pt.missing }; }
   else price = prices && !MULTI ? calc(prices) : null;
@@ -538,6 +543,43 @@ function itemClick(d) {
     if (d.kdoors || d.ktpl || d.kfill || d.kprof) return false;
     return kupeClick(d);   // ширина секции, цвет ЛДСП, смена изделия
   }
+  if (k.kind === 'raspashnoy') {
+    const hIn = () => antOf(it).main - it.plinth - 32;
+    if (d.rant !== undefined) { it.ant = d.rant === '1'; return done('shape'); }
+    if (d.rtop) { it.h = d.rtop === 'ceil' ? k.room.ceiling : Math.min(it.h, k.room.ceiling - 100); ks.viewSet = false; return done(d.rtop === 'ceil' ? 'shape' : 'walls'); }
+    if (d.act === 'rApply') { const v = key => +($('sheetBody').querySelector(`input[data-rdim="${key}"]`) || {}).value;
+      const w = Math.max(600, Math.min(4800, Math.round(v('w') || it.w))), wc = w !== it.w; it.w = w;
+      it.h = Math.max(1800, Math.min(Math.min(3200, k.room.ceiling), Math.round(v('h') || it.h))); it.d = Math.max(350, Math.min(700, Math.round(v('d') || it.d)));
+      if (wc) autoSecs(it); ks.viewSet = false; closeSheet(); return done(null); }
+    if (d.rdoors !== undefined) { const s = it.sections[+d.rdoors]; if (s) s.doors = d.n ? +d.n : s.doors === 2 ? 1 : 2; return done(sheetName); }
+    if (d.rhinge) { const s = it.sections[secSel]; if (s) s.hinge = d.rhinge; return done('section'); }
+    if (d.act === 'rEven') { autoSecs(it); return done('modules'); }
+    if (d.act === 'rAdd') { if (it.sections.length < 12) { it.sections.push({ w: 500, doors: 1, hinge: 'R', inner: rasPreset('shelves', hIn()) }); const n = it.sections.length, w = Math.floor((it.w - (n + 1) * 16) / n);
+      it.sections.forEach((s, i) => { s.w = i === n - 1 ? it.w - (n + 1) * 16 - w * (n - 1) : w; s.doors = s.w > 600 ? 2 : 1; }); } return done('modules'); }
+    if (d.act === 'rDel') { if (it.sections.length > 1) { it.sections.pop(); const n = it.sections.length, w = Math.floor((it.w - (n + 1) * 16) / n);
+      it.sections.forEach((s, i) => { s.w = Math.min(1100, i === n - 1 ? it.w - (n + 1) * 16 - w * (n - 1) : w); s.doors = s.w > 600 ? 2 : 1; }); } return done('modules'); }
+    if (d.gset) { const s = it.sections[secSel]; if (s) s.inner = rasPreset(d.gset, hIn()); return done('section'); }
+    if (d.rfacade) { k.materials = { ...k.materials, facadeLow: d.rfacade }; return done('colors'); }
+    if (d.ksec !== undefined && d.kw) { const s = it.sections[+d.ksec]; s.w = Math.max(300, Math.min(1100, s.w + 50 * +d.kw)); return done(sheetName); }
+    if (d.kdoors || d.ktpl || d.kfill || d.kprof) return false;
+    return kupeClick(d);   // цоколь, цвет корпуса, смена изделия
+  }
+  if (k.kind === 'stellazh') {
+    if (d.sfront) { it.fronts = d.sfront; return done('shape'); }
+    if (d.smount) { it.mount = d.smount; return done('shape'); }
+    if (d.sback !== undefined) { it.back = d.sback === '1'; return done('shape'); }
+    if (d.splinth !== undefined) { it.plinth = +d.splinth; fixGrid(it); return done('walls'); }
+    if (d.act === 'sApply') { const v = key => +($('sheetBody').querySelector(`input[data-sdim="${key}"]`) || {}).value;
+      const w = Math.max(400, Math.min(4000, Math.round(v('w') || it.w))), h = Math.max(600, Math.min(Math.min(3000, k.room.ceiling), Math.round(v('h') || it.h)));
+      if (w !== it.w) it.cols = autoCols(w); if (h !== it.h) it.rows = autoRows(h);
+      it.w = w; it.h = h; it.d = Math.max(250, Math.min(600, Math.round(v('d') || it.d))); fixGrid(it); ks.viewSet = false; closeSheet(); return done(null); }
+    if (d.scols) { it.cols += +d.scols; fixGrid(it); return done('modules'); }
+    if (d.srows) { it.rows += +d.srows; fixGrid(it); return done('modules'); }
+    if (d.act === 'sAuto') { it.cols = autoCols(it.w); it.rows = autoRows(it.h - it.plinth); fixGrid(it); return done('modules'); }
+    if (d.rfacade) { k.materials = { ...k.materials, facadeLow: d.rfacade }; return done('colors'); }
+    if (d.kcorpus || d.act === 'pickKind') return kupeClick(d);
+    return false;
+  }
   return false;
 }
 function kupeClick(d) {
@@ -581,10 +623,10 @@ function showPlates() {
   const el = $('plates'); let last = null; try { last = JSON.parse(localStorage.getItem('w24-kons-last') || 'null'); } catch { }
   const tiles = [['kitchen', 'Кухня', 'прямая, Г, П, остров', '<rect x="8" y="10" width="44" height="9" rx="1"/><rect x="8" y="24" width="44" height="18" rx="1"/><path d="M22 24v18M37 24v18"/>'],
     ['kupe', 'Шкаф-купе', 'в нишу или у стены', '<rect x="14" y="8" width="32" height="38" rx="1"/><path d="M30 8v38M19 16l6-6M19 22l9-9"/>'],
-    ['', 'Распашной шкаф', 'скоро', '<rect x="12" y="8" width="36" height="38" rx="1"/><path d="M12 14h36M24 14v32M36 14v32"/>'],
+    ['raspashnoy', 'Распашной шкаф', 'до потолка, с антресолью', '<rect x="12" y="8" width="36" height="38" rx="1"/><path d="M12 14h36M24 14v32M36 14v32"/>'],
     ['peregorodka', 'Перегородка-купе', 'межкомнатная, в проём', '<path d="M8 8h44M8 46h44M14 8v38M26 8v38M38 8v38"/>'],
     ['garderob', 'Гардеробная', 'линия, угол Г, П', '<path d="M10 8v38M50 8v38M10 22h14M24 8v38M36 8v38M36 30h14"/>'],
-    ['', 'Стеллаж', 'скоро', '<rect x="12" y="8" width="36" height="38"/><path d="M24 8v38M36 8v38M12 21h36M12 33h36"/>']];
+    ['stellazh', 'Стеллаж', 'открытый или с дверцами', '<rect x="12" y="8" width="36" height="38"/><path d="M24 8v38M36 8v38M12 21h36M12 33h36"/>']];
   el.innerHTML = `<div class="pl-in"><div class="pl-firm">${esc(k.firm && k.firm.name ? k.firm.name + ' · конструктор' : 'Конструктор мебели')}</div><h1>Что будем собирать?</h1><p>Размеры, цвета и цена — на следующих шагах. Можно сменить потом.</p>
     <div class="pl-grid">${tiles.map(([kind, n, sub, ic]) => `<button class="pl-tile" ${kind ? `data-kind="${kind}"` : 'disabled'}><svg viewBox="0 0 60 54" fill="none" stroke="currentColor" stroke-width="2.4">${ic}</svg><b>${n}</b><span>${sub}</span></button>`).join('')}</div>
     ${last && last.p ? `<div class="pl-sec">Продолжить</div><button class="pl-last" data-last="1"><span class="pl-ic"></span><span><b>Мой проект на этом телефоне</b><small>${esc(last.sum || '')}</small></span><i>›</i></button>` : ''}</div>`;

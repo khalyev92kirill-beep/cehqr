@@ -15,6 +15,14 @@ export const KUPE = {
 const clampN = (v, lo, hi, def) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def; };
 const ID = v => typeof v === 'string' && /^[A-Za-z0-9_:.-]{1,80}$/.test(v) ? v : '';
 
+// вставки, которым нужна плёнка безопасности (лакобель — крашеное стекло, тоже)
+export const INSERT_KINDS = ['mirror', 'mirror_dark', 'glass', 'lakobel'];
+export const needsFilm = d => INSERT_KINDS.includes(d && d.insert);
+// кромка: есть цена 2 мм — видимые торцы 2 мм, скрытые 0,4; нет — как раньше, одной строкой по видимым
+export function addKromka(add, P, vis, hid) {
+  if (P.kromka2_mp != null) { add('Кромка 2 мм (видимые торцы)', vis / 1000, 'м', P.kromka2_mp); add('Кромка 0,4 мм (скрытые торцы)', hid / 1000, 'м', P.kromka_mp); }
+  else add('Кромка', vis / 1000, 'м', P.kromka_mp);
+}
 const fillMM = v => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 10 ? Math.min(50, n) : 0; };   // добор: нет или 10–50 мм
 export const autoDoors = w => w < 1800 ? 2 : w < 2700 ? 3 : 4;
 
@@ -126,27 +134,27 @@ export function priceKupe(k, lay, P, decors) {
   const pr = (table, id) => (table || {})[D(id).group];
   const F = P.furnitura || {}, dIn = g.dIn;
   // корпус: боковины (если не стена), крыша, дно, перегородки, полки, цоколь-планка, короба ящиков
-  let body = 0, kromka = 0;
+  let body = 0, kromka = 0, np = 0;
   if (g.fL || g.fR) { body += it.h * (g.fL + g.fR + 160); kromka += 2 * it.h; }   // доборные планки с загибом
-  if (it.sides.L === 'panel') { body += it.h * it.d; kromka += it.h; }
-  if (it.sides.R === 'panel') { body += it.h * it.d; kromka += it.h; }
-  if (it.top === 'roof') { body += it.w * it.d; kromka += it.w; }
-  body += g.wIn * dIn; kromka += g.wIn;                                         // дно
-  body += (it.sections.length - 1) * g.hIn * dIn; kromka += (it.sections.length - 1) * g.hIn;   // перегородки
+  if (it.sides.L === 'panel') { body += it.h * it.d; kromka += it.h; np++; }
+  if (it.sides.R === 'panel') { body += it.h * it.d; kromka += it.h; np++; }
+  if (it.top === 'roof') { body += it.w * it.d; kromka += it.w; np++; }
+  body += g.wIn * dIn; kromka += g.wIn; np++;                                         // дно
+  body += (it.sections.length - 1) * g.hIn * dIn; kromka += (it.sections.length - 1) * g.hIn; np += it.sections.length - 1;   // перегородки
   if (it.plinth) body += g.wIn * it.plinth;
   const hw = { polk: 0, drawer: 0, rod: 0, basket: 0, panto: 0, trousers: 0, shoes: 0 };
   for (const L of lay.modules) {
-    for (const p of L.panels) { body += (p.dir === 'h' ? p.w : p.h) * (dIn - 30); kromka += p.dir === 'h' ? p.w : p.h; if (p.dir === 'h') hw.polk += 4; }
+    for (const p of L.panels) { body += (p.dir === 'h' ? p.w : p.h) * (dIn - 30); kromka += p.dir === 'h' ? p.w : p.h; np++; if (p.dir === 'h') hw.polk += 4; }
     for (const z of L.zones) { if (z.fill && hw[z.fill] !== undefined) hw[z.fill]++; if (z.fill === 'drawer') body += (2 * (dIn - 70) + 2 * z.w) * 150; }
   }
   G = 'body'; add('Корпус — ' + D(M.corpus).name, body / 1e6, 'м²', pr(P.korpus_m2, M.corpus));
   if (it.mount === 'free') { G = 'back'; add('Задняя стенка, ХДФ', it.w * it.h / 1e6, 'м²', P.zadnyaya_m2); }
-  G = 'other'; add('Кромка', kromka / 1000, 'м', P.kromka_mp);
+  G = 'other'; addKromka(add, P, kromka, np * 2 * dIn);
   // двери: вставки по виду заполнения, профиль
   const ins = {}; let glass = 0, prof = 0;
   for (const dr of lay.doors) {
     prof += 2 * dr.h + 2 * dr.w + (dr.parts.length - 1) * dr.w;
-    for (const p of dr.parts) { const a = (dr.w - 2 * KUPE.sys.profW) * p.h; ins[p.fill] = (ins[p.fill] || 0) + a; if (/mirror|glass|zerk|stek|lakob/i.test(p.fill + ' ' + D(p.fill).group)) glass += a; }
+    for (const p of dr.parts) { const a = (dr.w - 2 * KUPE.sys.profW) * p.h; ins[p.fill] = (ins[p.fill] || 0) + a; if (needsFilm(D(p.fill))) glass += a; }
   }
   G = 'front';
   for (const [id, a] of Object.entries(ins)) add('Двери — ' + D(id).name, a / 1e6, 'м²', pr(P.vstavka_m2, id));

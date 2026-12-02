@@ -1,6 +1,7 @@
 // Гардеробная из ЛДСП: открытые секции вдоль стен (линия / Г / П), наполнение — те же зоны, что у кухни и купе.
 import * as THREE from 'three';
 import { layoutInner, roomOf } from '../model.js';
+import { addKromka } from './kupe.js';
 
 const MM = 0.001, T = 16;
 const clampN = (v, lo, hi, def) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def; };
@@ -70,17 +71,17 @@ export function priceGar(k, lay, P, decors) {
   const add = (name, qty, unit, price) => { const q = unit === 'шт' ? qty : r2(qty); if (!(q > 0)) return;
     if (price == null || Number.isNaN(price)) { missing.push(name); missingLines.push({ g: G, name, qty: q, unit: U[unit] || 'pc' }); return; }
     if (price > 0) lines.push({ g: G, u: U[unit] || 'pc', name, qty: q, unit, price, sum: Math.round(q * price) }); };
-  let body = 0, kromka = 0; const hw = { polk: 0, drawer: 0, rod: 0, basket: 0, panto: 0, trousers: 0, shoes: 0 };
+  let body = 0, kromka = 0, np = 0; const hw = { polk: 0, drawer: 0, rod: 0, basket: 0, panto: 0, trousers: 0, shoes: 0 };
   for (const wall of GAR.walls[it.shape]) {
     const secs = lay.modules.filter(m => m.wall === wall), L = runLen(it, wall);
-    body += (secs.length + 1) * it.h * it.d + 2 * L * it.d + L * it.plinth; kromka += (secs.length + 1) * it.h + 2 * L;
+    body += (secs.length + 1) * it.h * it.d + 2 * L * it.d + L * it.plinth; kromka += (secs.length + 1) * it.h + 2 * L; np += secs.length + 3;
   }
   for (const L of lay.modules) {
-    for (const p of L.panels) { body += (p.dir === 'h' ? p.w : p.h) * (it.d - 20); kromka += p.dir === 'h' ? p.w : p.h; if (p.dir === 'h') hw.polk += 4; }
+    for (const p of L.panels) { body += (p.dir === 'h' ? p.w : p.h) * (it.d - 20); kromka += p.dir === 'h' ? p.w : p.h; np++; if (p.dir === 'h') hw.polk += 4; }
     for (const z of L.zones) { if (z.fill && hw[z.fill] !== undefined) hw[z.fill]++; if (z.fill === 'drawer') body += (2 * (it.d - 70) + 2 * z.w) * 150; }
   }
   add('Корпус — ' + D(M.corpus).name, body / 1e6, 'м²', (P.korpus_m2 || {})[D(M.corpus).group]);
-  G = 'other'; add('Кромка', kromka / 1000, 'м', P.kromka_mp);
+  G = 'other'; addKromka(add, P, kromka, np * 2 * it.d);
   G = 'hw';
   add('Полкодержатели', hw.polk, 'шт', F.polkoderzhatel); add('Штанга с держателями', hw.rod, 'шт', F.shtanga);
   add('Ящики (направляющие)', hw.drawer, 'шт', F.napravlyayushchie); add('Корзина выдвижная', hw.basket, 'шт', F.korzina);

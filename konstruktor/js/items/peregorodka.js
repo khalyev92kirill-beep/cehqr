@@ -1,7 +1,7 @@
 // Перегородка-купе: раздвижные полотна в проёме (как двери купе — то же деление и заполнение).
 // Проём — в межкомнатной стене поперёк комнаты. Рельс: по полу (с верхней направляющей) или подвесной.
 import * as THREE from 'three';
-import { KUPE } from './kupe.js';
+import { KUPE, needsFilm } from './kupe.js';
 
 const MM = 0.001;
 const clampN = (v, lo, hi, def) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def; };
@@ -56,7 +56,7 @@ export function pricePer(k, lay, P, decors) {
   const pr = (t, id) => (t || {})[D(id).group];
   const ins = {}; let glass = 0, prof = 0;
   for (const dr of lay.doors) { prof += 2 * dr.h + 2 * dr.w + (dr.parts.length - 1) * dr.w;
-    for (const p of dr.parts) { const a = (dr.w - 2 * KUPE.sys.profW) * p.h; ins[p.fill] = (ins[p.fill] || 0) + a; if (/mirror|glass|zerk|stek|lakob/i.test(p.fill + ' ' + D(p.fill).group)) glass += a; } }
+    for (const p of dr.parts) { const a = (dr.w - 2 * KUPE.sys.profW) * p.h; ins[p.fill] = (ins[p.fill] || 0) + a; if (needsFilm(D(p.fill))) glass += a; } }
   for (const [id, a] of Object.entries(ins)) add('Полотна — ' + D(id).name, a / 1e6, 'м²', pr(P.vstavka_m2, id));
   add('Профиль — ' + D(it.doors.profile).name, prof / 1000, 'м', pr(P.profil_mp, it.doors.profile));
   G = 'hw';
