@@ -147,6 +147,7 @@ form.send textarea{border-radius:24px;padding:12px 16px;background:var(--me);bor
 .rem{border-left-width:2px}
 .ofv,.ofo,.ofp{border:1px solid var(--line)}.ofv.on,.ofp.on{border-color:var(--ink)}
 .foot{font-size:13px;opacity:.8}
+.kpro .ofv,.kpro .ofo{cursor:default}.kpok{margin-top:14px}
 .empty{padding:64px 8px}
 </style>
 </head>
@@ -376,6 +377,29 @@ function bind(){
   document.getElementById("ta").addEventListener("keydown",function(e){ if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&matchMedia("(pointer:fine)").matches){e.preventDefault();send();} });
   document.getElementById("ph").addEventListener("change",function(){var fh=document.getElementById("fh");fh.hidden=!this.files[0];fh.textContent=this.files[0]?"Фото прикреплено — нажмите «Отправить»":"";});
 }
+
+/* ---- snap330: КП по ссылке (/k/?kp=ключ) — расчёт только для чтения и «С конструкцией согласен». Срок и лимит открытий — на сервере ---- */
+var KP=(function(){ var m=/[?&]kp=([a-f0-9]{32})(?:&|$)/.exec(location.search||""); return m?m[1]:""; })(), KPD=null, KPA=0;
+function kpDate(ms){ return new Date(ms).toLocaleDateString("ru-RU",{day:"numeric",month:"long",year:"numeric"}); }
+function kpHtml(){ var O=KPD||{}, mods=O.mods||[], till=O.till?new Date(O.till).toLocaleDateString("ru-RU",{day:"numeric",month:"long"}):"";
+  var h='<section class="card offer kpro" id="offer" aria-labelledby="h-o"><h2 id="h-o">Ваш расчёт'+(O.kind?" · "+esc(O.kind):"")+'</h2>'+(till?'<p class="muted ofs">Цена действует до '+esc(till)+'</p>':"");
+  if(mods.length) h+='<div class="ofpics" aria-hidden="true">'+mods.slice(0,10).map(function(m){ return '<span>'+ofIco(m.t)+'</span>'; }).join("")+'</div><details class="ofsost" open><summary>Состав — '+mods.reduce(function(x,m){return x+(+m.q||1);},0)+' модулей</summary><ul>'+mods.map(function(m){ return '<li>'+esc(m.n)+' <span class="muted">'+esc(m.w+"×"+m.h+"×"+m.d)+(m.q>1?" · "+m.q+" шт":"")+'</span></li>'; }).join("")+'</ul></details>';
+  var V=O.vars||[]; h+=V.map(function(v){ return '<div class="ofv one"><span class="ofvn"><b>'+esc(V.length>1?v.n:"Стоимость")+'</b>'+ofSub(v.sub)+'</span><b class="ofvp">'+esc(ofRub(v.total))+'</b></div>'; }).join("");
+  if((O.opts||[]).length) h+='<p class="ofcap">Добавить по желанию</p><div class="ofopts">'+O.opts.map(function(p){ return '<div class="ofo"><span class="ofvn"><b>'+esc(p.n)+'</b>'+(p.note?'<small>'+esc(p.note)+'</small>':"")+'</span><b class="ofvp">+ '+esc(ofRub(p.sum))+'</b></div>'; }).join("")+'</div>';
+  h+=KPA?'<div class="ofok kpok" role="status"><b>✓ Согласовано '+esc(kpDate(KPA))+'</b></div>':'<button class="btn ofgo" type="button" id="kpOk">С конструкцией согласен</button><p class="fhint" id="kph" hidden></p>';
+  return h+'</section>'; }
+function kpRender(){ document.title="Ваш расчёт"; document.getElementById("eb").hidden=true; document.getElementById("ttl").textContent="Ваш расчёт";
+  var k=document.getElementById("kind"); k.hidden=!(KPD&&KPD.kind); k.textContent=KPD&&KPD.kind||""; main.innerHTML=kpHtml();
+  var b=document.getElementById("kpOk"); if(b) b.addEventListener("click",function(){ var fh=document.getElementById("kph"); if(b.disabled) return; b.disabled=true;
+    fetch(URLS,{method:"POST",body:JSON.stringify(withFirm({action:"kpAgree",k:KP}))}).then(function(r){return r.json();}).then(function(j){ b.disabled=false;
+      if(!j||!j.ok){ fh.hidden=false; fh.textContent=j&&j.error==="often"?"Слишком часто. Подождите несколько минут.":"Не отправилось. Проверьте интернет и попробуйте ещё раз."; return; }
+      KPA=+j.agreed||Date.now(); kpRender(); })
+    .catch(function(){ b.disabled=false; fh.hidden=false; fh.textContent="Нет связи — нажмите ещё раз."; }); }); }
+function kpLoad(){ fetch(api("action=kpPage&k="+KP),{cache:"no-cache"}).then(function(r){return r.json();}).then(function(j){
+    if(!j||!j.ok||!j.kp){ fail("Ссылка не работает","Возможно, вам выдали новую ссылку. Попросите её у компании, которая делает ваш заказ."); return; }
+    KPD=j.kp; KPA=+j.agreed||0; kpRender(); })
+  .catch(function(){ fail("Нет связи","Проверьте интернет и обновите страницу."); }); }
+if(KP){ fetch("../config.json",{cache:"no-cache"}).then(function(r){return r.json();}).then(function(c){ URLS=c&&c.stagesUrl||""; if(!URLS){ fail("Страница не настроена","Напишите нам по телефону."); return; } kpLoad(); }).catch(function(){ fail("Нет связи","Проверьте интернет и обновите страницу."); }); return; }
 if(!/^[a-f0-9]{32}$/.test(TOK)){ fail("Ссылка неполная","Откройте ссылку из сообщения целиком или попросите её ещё раз."); return; }
 fetch("../config.json",{cache:"no-cache"}).then(function(r){return r.json();}).then(function(c){
   URLS=c&&c.stagesUrl||""; if(!URLS){ fail("Страница не настроена","Напишите нам по телефону."); return; }
