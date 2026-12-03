@@ -17,6 +17,7 @@ import { setPanels, autoPanels } from './items/peregorodka.js';
 import { GAR, autoWall as garAutoWall, garPreset } from './items/garderob.js';
 import { autoSecs, rasPreset, antOf } from './items/raspashnoy.js';
 import { fixGrid, autoCols, autoRows } from './items/stellazh.js';
+import { OBRAZCY, coverOf, findObr, applyKitchenObr } from './obrazcy.js';
 
 const q = new URLSearchParams(location.search);
 const $ = id => document.getElementById(id);
@@ -168,6 +169,8 @@ const KIND_Q = q.get('kind');
 let kindChosen = !!LINK_ST || KIND_Q === 'kitchen' || !!ITEMS[KIND_Q];
 if (LINK_ST ? ITEMS[LINK_ST.kind] : ITEMS[KIND_Q]) initKind(LINK_ST ? LINK_ST.kind : KIND_Q, LINK_ST && LINK_ST.item);
 if (!k.modules) autoLayout(k);
+if (!LINK_ST && q.get('obr')) { const kd = ITEMS[KIND_Q] ? KIND_Q : 'kitchen', s = findObr(kd, q.get('obr'));
+  if (s && kd === 'kitchen') { applyKitchenObr(k, s); autoLayout(k); } else if (s) initKind(kd, s.make(k.room, kupeDecor())); }
 if (k.kind === 'kupe' && !LINK_ST && SAMPLES[q.get('sample')]) { k.item = sanitizeKupe(SAMPLES[q.get('sample')].make(k.room, kupeDecor()), k.room, kupeDecor()); kSync(); }   // ?sample=s2|s3|sn — образец купе
 $('bShare').onclick = async () => {
   const url = await shareUrl();
@@ -387,7 +390,7 @@ function openSheet(name, keep) {
     h = `<h3>Заявка отправлена</h3><div class="note" style="font-size:14px">${MULTI ? `Заявка отправлена в ${esc(SENT_N)} ${SENT_N === 1 ? 'фирму' : SENT_N < 5 ? 'фирмы' : 'фирм'}, они свяжутся с вами. Проект № ${esc(k.project.no)}.` : `Мастер получил проект № ${esc(k.project.no)} и скоро свяжется с вами.`}</div><div class="row2"><button class="btn main" data-act="closeSent">Хорошо</button></div>`;
   } else if (name === 'shape') {
     h = `<h3>Форма кухни</h3><div class="note">Модули разложатся сами — потом поправите.</div><div class="shapes">` +
-      Object.entries(SHAPES).map(([s, n]) => `<button data-shape="${s}" class="${k.shape === s ? 'on' : ''}"><svg viewBox="0 0 90 56">${SHAPE_ICONS[s]}</svg>${n}</button>`).join('') + '</div>';
+      Object.entries(SHAPES).map(([s, n]) => `<button data-shape="${s}" class="${k.shape === s ? 'on' : ''}"><svg viewBox="0 0 90 56">${SHAPE_ICONS[s]}</svg>${n}</button>`).join('') + '</div><div class="sec">Образцы и другие изделия</div><div class="chips"><button class="chip" data-act="pickKind">Сменить изделие</button></div>';
   } else if (name === 'walls') {
     const W = k.room.walls, ws = wallsOf(k);
     const f = (key, label, val) => `<div class="sec">${label}</div><label class="field"><span>Длина, мм</span><input inputmode="numeric" data-k="${key}" value="${esc(val)}"></label>`;
@@ -438,10 +441,13 @@ function openSheet(name, keep) {
       ${oneDoor ? `<div class="stepper"><span class="lbl">Петли</span><button class="chip ${(m.hinge || L.facades[0].hinge) === 'L' ? 'on' : ''}" data-hinge="L" style="width:auto;flex:1">слева</button><button class="chip ${(m.hinge || L.facades[0].hinge) === 'R' ? 'on' : ''}" data-hinge="R" style="width:auto;flex:1">справа</button></div>` : ''}
       <div class="row2"><button class="btn" data-act="del">Удалить</button><button class="btn main" data-act="done">Готово</button></div>`;
   }
+  h = h.split('<button class="chip" data-act="pickKind">Сменить изделие</button>').join('<button class="chip" data-act="pickObr">Образцы</button><button class="chip" data-act="pickKind">Сменить изделие</button>');
   B.innerHTML = h; $('sheet').classList.add('on'); B.parentElement.scrollTop = keep ? B.parentElement.scrollTop : 0; insets();
 }
 $('sheetBody').onclick = e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.act === 'pickObr') { closeSheet(); showObr(k.kind); return; }
+  if (d.act === 'pickKind') { closeSheet(); showPlates(); return; }
   if (ITEMS[k.kind] && itemClick(d)) return;
   if (d.plinth) { k.options = { ...k.options, plinth: d.plinth }; refresh(); return; }
   if (d.upper) { k.options.upper = d.upper; const ce = $('sheetBody').querySelector('input[data-k=ceiling]');
@@ -634,13 +640,32 @@ function showPlates() {
   el.onclick = e => { const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.last) { location.hash = 'p=' + last.p; location.reload(); return; }
     if (!b.dataset.kind) return;
-    kindChosen = true; el.hidden = true; ks.paused = view !== '3d';
-    if (b.dataset.kind !== k.kind) { if (ITEMS[b.dataset.kind]) initKind(b.dataset.kind); else { location.search = location.search.replace(/([?&])kind=[^&]*/, '$1') + (location.search ? '&' : '?') + 'kind=kitchen'; return; } ks.viewSet = false; selRef = null; refresh(); }
-    saveLast(); };
+    showObr(b.dataset.kind); };
+}
+// шаг 2 (макет А2): образцы изделия с обложками (рендеры конструктора) и «Начать с пустого»
+function showObr(kind) {
+  const el = $('plates'), list = OBRAZCY[kind] || [], name = ITEMS[kind] ? ITEMS[kind].name : 'Кухня';
+  el.innerHTML = `<div class="pl-in"><button class="pl-back" data-back="1">‹ Все изделия</button><h1>${esc(name)}</h1><p>Начните с образца — размеры, цвета и наполнение поменяете потом. Цена посчитается сразу.</p>
+    <div class="pl-obr">${list.map(s => `<button class="pl-card" data-obr="${s.id}"><span class="pl-img"><img src="${coverOf(kind, s.id)}" alt="" loading="lazy" onerror="this.remove()"></span><b>${esc(s.name)}</b><small>${esc(s.sub)}</small></button>`).join('')}</div>
+    <button class="pl-empty" data-empty="1">Начать с пустого</button></div>`;
+  el.hidden = false; ks.paused = true; el.scrollTop = 0;
+  el.onclick = e => { const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.back) { showPlates(); return; }
+    if (b.dataset.obr || b.dataset.empty) startKind(kind, b.dataset.obr || null); };
+}
+function startKind(kind, obrId) {
+  // кухня из другого изделия — через перезагрузку (как раньше), образец — параметром obr
+  if (kind === 'kitchen' && k.kind !== 'kitchen') { const s = new URLSearchParams(location.search); s.set('kind', 'kitchen'); if (obrId) s.set('obr', obrId); else s.delete('obr'); location.href = location.pathname + '?' + s.toString(); return; }
+  const el = $('plates'); kindChosen = true; el.hidden = true; ks.paused = view !== '3d';
+  const s = obrId ? findObr(kind, obrId) : null;
+  if (kind === 'kitchen') { if (s) { applyKitchenObr(k, s); autoLayout(k); k.upManual = {}; curWall = wallsOf(k)[0]; } }
+  else if (s || kind !== k.kind || obrId === null) initKind(kind, s ? s.make(k.room, kupeDecor()) : undefined);
+  ks.viewSet = false; selRef = null; refresh(); saveLast();
 }
 if (q.get('km') === 'inside') wallMode = 'inside';
 if (!kindChosen) showPlates();
-window.__k = { k, lay: () => lay, price: () => price, ks, shareUrl, cfg: CFG };
+if (!LINK_ST && OBRAZCY[q.get('obrs')]) showObr(q.get('obrs'));   // ?obrs=<вид> — сразу шаг образцов (ссылка «образцы шкафов-купе»)
+window.__k = { k, lay: () => lay, price: () => price, ks, shareUrl, cfg: CFG, project: () => projectState(), obr: (kind, id) => startKind(kind, id) };
 // ---------- «Отправить мастеру» → leadSend с полем kons ----------
 function dev() { const key = 'w24-dev'; let v = ''; try { v = localStorage.getItem(key) || ''; if (!v) { v = 'd' + Math.random().toString(36).slice(2, 12) + Date.now().toString(36); localStorage.setItem(key, v); } } catch { v = 'd' + Math.random().toString(36).slice(2, 14); } return v; }
 // текст согласия — тот же, что на странице заявки /z/ (утверждён Кириллом 30.11)
