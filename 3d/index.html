@@ -15403,15 +15403,16 @@ const num=n=>(+n||0).toLocaleString("ru-RU");
 const why=j=>!j?"Нет связи с таблицей — нажмите ещё раз, продолжим с того же места":j.msg?j.msg:j.error==="role"?"Это может только директор главной таблицы (владелец платформы)":j.error==="busy"?"Каталог занят — попробуйте через минуту":j.error==="nocat"?"Каталог не создан — нажмите «Наполнить» ещё раз":"Не получилось ("+(j.error||"ошибка")+") — нажмите ещё раз";
 async function load(){if(KF.loading)return;KF.loading=true;let j=null;try{j=await shpGet("action=catInfo",true);}catch(_){j=null;}KF.loading=false;KF.t=Date.now();
 if(j&&j.ok)KF.info=j;else if(!KF.run)KF.err=why(j);paint();}
-function html(){const I=KF.info,pc=KF.total?Math.min(100,Math.round(KF.off*100/KF.total)):0;
+function autoTxt(A){if(!A||!A.st)return"";if(A.st==="run")return A.parts?`Наполняется сам: часть ${Math.min(A.part+1,A.parts)} из ${A.parts}`:"Наполняется сам: начинаю…";if(A.st==="done")return"Наполнился сам — готово";if(A.st==="err")return"Самозапуск остановился"+(A.msg?": "+A.msg:"")+". Можно нажать «Наполнить каталог».";return"";}
+function html(){const I=KF.info,pc=KF.total?Math.min(100,Math.round(KF.off*100/KF.total)):0,A=I&&I.auto,at=autoTxt(A),apc=A&&A.st==="run"&&A.parts?Math.min(100,Math.round(A.part*100/A.parts)):A&&A.st==="done"?100:0;
 const st=!I?(KF.err?"":"Загружаю…"):!I.made?"Каталог ещё не создан":`Позиций: <b>${num(I.live)}</b>${I.n>I.live?` · всего строк ${num(I.n)}`:""}${I.filled?` · наполнен ${ke(new Date(I.filled).toLocaleString("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}))}`:""}`;
 const lab=KF.run?"Наполняю…":KF.off&&KF.off<KF.total?"Продолжить":I&&I.made&&I.live?"Обновить из номенклатуры":"Наполнить каталог";
 return`<section id="kfCard" class="kf-card" aria-live="polite"><div class="kf-h"><b>Каталог Work24link</b><button type="button" class="kf-re" data-kf="info" aria-label="Обновить состояние">↻</button></div>
-    <div class="kf-st">${st}</div>
+    <div class="kf-st">${st}</div>${at?`<div class="kf-auto${A.st==="err"?" kf-err":""}">${ke(at)}</div>${A.st==="run"||A.st==="done"?`<div class="kf-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${apc}"><i style="width:${apc}%"></i></div>`:""}`:""}
     ${KF.run||(KF.off&&KF.total)?`<div class="kf-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pc}"><i style="width:${pc}%"></i></div><div class="kf-step">${ke(KF.step)}</div>`:""}
     ${KF.err?`<div class="kf-err">${ke(KF.err)}</div>`:""}
     <p class="kf-note">Копия номенклатуры главной таблицы: названия, марки, артикулы, другие названия, картинки поставщиков и цены только из опубликованных прайсов (с датой). Закупочные цены, чеки, «Прайс», склад и свои фото не переносятся; у главной таблицы ничего не меняется. Повтор безопасен — без дублей.</p>
-    <button type="button" class="kf-go" data-kf="go"${KF.run?" disabled":""}>${lab}</button></section>`;}
+    <button type="button" class="kf-go" data-kf="go"${KF.run?" disabled":""}>${A&&A.st==="run"&&!KF.run?"Наполнить сейчас, не дожидаясь":lab}</button></section>`;}
 function paint(){const el=document.getElementById("kfCard");if(el)el.outerHTML=html();}
 async function run(){if(KF.run)return;const resume=KF.off>0&&KF.off<KF.total;
 if(!resume&&typeof appConfirm==="function"&&!(await appConfirm("Наполнить «Каталог Work24link» копией номенклатуры главной таблицы? Займёт несколько минут, страницу не закрывайте. Закупочные цены не переносятся.","Наполнить",false)))return;
@@ -15426,15 +15427,16 @@ KF.step="Считаю разделы и марки…";paint();const t=await pos
 KF.step="Готово: "+num(KF.total)+" позиций, разделов и марок "+num(t.nodes)+(KF.skip?", пропущено "+num(KF.skip)+" (в названии телефон, почта или имя клиента)":"");KF.off=KF.total;toast("Каталог Work24link наполнен");
 }finally{KF.run=false;await load();}}
 {const _kfV=viewShop;viewShop=function(){const h=_kfV.apply(this,arguments);try{if(!on())return h;
-if(!KF.info&&!KF.loading&&Date.now()-KF.t>3000)setTimeout(load,0);
+if((!KF.info||(KF.info.auto&&KF.info.auto.st==="run"&&Date.now()-KF.t>30000))&&!KF.loading&&Date.now()-KF.t>3000)setTimeout(load,0);
 const nav=typeof shpNavHtml==="function"?shpNavHtml():"";return nav&&h.indexOf(nav)===0?nav+html()+h.slice(nav.length):html()+h;}catch(_){return h;}};}
 document.addEventListener("click",ev=>{const b=ev.target.closest&&ev.target.closest("[data-kf]");if(!b||!on())return;ev.preventDefault();ev.stopPropagation();
 if(b.dataset.kf==="go")run();if(b.dataset.kf==="info"){KF.err="";load();}},true);
+setInterval(()=>{try{if(on()&&KF.info&&KF.info.auto&&KF.info.auto.st==="run"&&!KF.loading&&!document.hidden)load();}catch(_){}},30000);
 window.__katFill={state:()=>Object.assign({},KF,{info:KF.info}),run};
 const st=document.createElement("style");st.id="kfCss";st.textContent=`
 .kf-card{margin:12px 16px;padding:14px;border-radius:16px;background:var(--w-l1,#1c1c1e);color:inherit}
 .kf-h{display:flex;align-items:center;justify-content:space-between}.kf-h b{font-size:17px}.kf-re{border:0;background:none;color:var(--w-t2,#aeaeb2);font-size:18px;min-width:44px;min-height:44px;cursor:pointer}
-.kf-st{margin:2px 0 8px;color:var(--w-t2,#aeaeb2);font-size:14px}.kf-st b{color:inherit}
+.kf-auto{font-size:14px;margin:0 0 4px}.kf-st{margin:2px 0 8px;color:var(--w-t2,#aeaeb2);font-size:14px}.kf-st b{color:inherit}
 .kf-bar{height:8px;border-radius:4px;background:rgba(128,128,128,.25);overflow:hidden;margin:6px 0}.kf-bar i{display:block;height:100%;background:var(--w-acc,#f5b800);transition:width .3s}
 .kf-step{font-size:13px;color:var(--w-t2,#aeaeb2);margin-bottom:6px}.kf-err{color:#ff453a;font-size:14px;margin:6px 0}
 .kf-note{font-size:13px;line-height:1.4;color:var(--w-t2,#aeaeb2);margin:8px 0 10px}
@@ -24641,7 +24643,7 @@ document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest
 (function(){const st=document.createElement("style");st.textContent=`.cpd-ov .cpd-r{fill:#DCEBFF;stroke:#0A84FF;stroke-width:2.5;filter:drop-shadow(0 6px 10px rgba(0,0,0,.35))}.cpd-ov[data-st="bad"] .cpd-r{fill:#FFE3E0;stroke:#FF453A}.cpd-ov[data-st="move"] .cpd-r{fill:#E3F8E9;stroke:#30D158}.cpd-ov .cpd-t{fill:#000;font-weight:700;font-family:system-ui,sans-serif}
 html.cpd-on,html.cpd-on body{overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none}.cpd-note{margin:4px 0}`;document.head.appendChild(st);})();
 const CHK_ON=false;
-const CHK_BUILD="3e4e1d4c39";
+const CHK_BUILD="0b848094ce";
 const CHK_LS="cehqr-chk-sent";
 const CHK={done:{},last:null,run:false};
 function chkSent(){try{return JSON.parse(localStorage.getItem(CHK_LS)||"{}")||{};}catch(_){return{};}}
@@ -32334,7 +32336,7 @@ return"Технолог 3D · "+({orders:"заказы",order:"заказ",part:
 function otzDev(){const w=Math.round(Math.min(window.innerWidth,(screen&&screen.width)||9999)),ua=navigator.userAgent||"";
 const os=/iPhone|iPad/.test(ua)?"iPhone":/Android/.test(ua)?"Android":/Windows/.test(ua)?"Windows":/Mac OS/.test(ua)?"Mac":"";
 return(w<900?"телефон":"компьютер")+(os?" ("+os+")":"")+", ширина "+w+(window.matchMedia&&matchMedia("(display-mode: standalone)").matches?", как приложение":"");}
-function otzVer(){const b="3e4e1d4c39";return/^__/.test(b)?"стенд":b;}
+function otzVer(){const b="0b848094ce";return/^__/.test(b)?"стенд":b;}
 function otzDet(){return{view:otzView(),role:otzRole(),ver:otzVer(),dev:otzDev()};}
 function otzCss(){if(OTZ.css&&Date.now()-OTZ.cssAt<120000)return OTZ.css;let css="";for(const sh of Array.from(document.styleSheets)){try{for(const r of Array.from(sh.cssRules||[]))css+=r.cssText+"\n";}catch(_){}}
 OTZ.css=css.replace(/:root\b/g,"html").replace(/@font-face\s*\{[^}]*\}/g,"");OTZ.cssAt=Date.now();return OTZ.css;}
@@ -50478,7 +50480,7 @@ document.body.appendChild(m);
 });
 })();
 (function(){
-const BUILD="3e4e1d4c39";/*cehqr-build*/
+const BUILD="0b848094ce";/*cehqr-build*/
 try{const u=new URL(location.href);if(u.searchParams.has("v")){u.searchParams.delete("v");history.replaceState(history.state,"",u.pathname+u.search+u.hash);}}catch(_){}
 window.__w24VerWait=0;
 if(/^__/.test(BUILD))return;
@@ -50553,7 +50555,7 @@ navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.type===
 <script>
 (function(){
 if(window.__w24obnov)return;window.__w24obnov=1;
-const BUILD="3e4e1d4c39";/*cehqr-build*/
+const BUILD="0b848094ce";/*cehqr-build*/
 const SEEN="w24-upd-seen",CACHE="w24-upd-cache";
 const ls={get(k){try{return localStorage.getItem(k);}catch(_){return null;}},set(k,v){try{localStorage.setItem(k,v);}catch(_){}}};
 const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
