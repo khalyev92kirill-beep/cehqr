@@ -1309,7 +1309,7 @@ const W3F={on:true,px:1.0,min:1.5,aa:true,pof:0,pou:1,pull:2.0,pullMax:0.002,U:n
 try{if(window.__w3thin)W3F.on=false;}catch(_){}
 function w3FatInit(){if(W3F.U||typeof THREE==="undefined")return;
 W3F.U={resolution:{value:new THREE.Vector2(1,1)},linewidth:{value:3},hw:{value:1.5},pull:{value:W3F.pull},pullMax:{value:W3F.pullMax}};W3F.v2=new THREE.Vector2();
-W3F.vs=`uniform vec2 resolution; uniform float linewidth; uniform float uPull; uniform float uPullMax; attribute vec3 aEnd; attribute vec2 aC; varying float vS;
+W3F.vs=`uniform vec2 resolution; uniform float linewidth; uniform float uPull; uniform float uPullMax; attribute vec3 aEnd; attribute vec2 aC; varying float vS; varying float vTw; varying float vQ;
 void trimSeg(const in vec4 a, inout vec4 b){ float n=-0.5*projectionMatrix[3][2]/projectionMatrix[2][2]; float t=(n-a.z)/(b.z-a.z); b.xyz=mix(a.xyz,b.xyz,t); }
 vec4 pullV(vec4 v, bool persp){ float px=(persp?max(-v.z,0.0):1.0)*2.0/(projectionMatrix[1][1]*resolution.y); float dd=min(uPull*px,uPullMax);
   if(persp){ float L=length(v.xyz); if(L>1e-6) v.xyz*=max(0.0,1.0-dd/L); } else v.z+=dd; return v; }
@@ -1320,9 +1320,12 @@ void main(){ float asp=resolution.x/resolution.y; vec4 s=modelViewMatrix*vec4(po
   vec4 cs=projectionMatrix*s; vec4 ce=projectionMatrix*e; vec2 d=ce.xy/ce.w-cs.xy/cs.w; d.x*=asp; float L=length(d); d=L>1e-7?d/L:vec2(1.0,0.0);
   vec2 o=vec2(d.y,-d.x); d.x/=asp; o.x/=asp;
   vec4 c=aC.y<0.5?cs:ce; vec2 off=(o*aC.x+d*(aC.y<0.5?-1.0:1.0))*(linewidth/resolution.y);
-  c.xy+=off*c.w; vS=aC.x; gl_Position=c; }`;
-W3F.fs=`uniform vec3 diffuse; uniform float uOp; uniform float hw; varying float vS;
+  c.xy+=off*c.w; vS=aC.x; vQ=c.w; vTw=(aC.y<0.5?0.0:L*resolution.y*0.5)*c.w; gl_Position=c; }`;
+W3F.fs=`uniform vec3 diffuse; uniform float uOp; uniform float hw; uniform float linewidth; varying float vS; varying float vTw; varying float vQ;
 void main(){
+#ifdef W3DASH
+ if(fract(vTw/vQ/max(6.0,linewidth*5.0))>0.55) discard;
+#endif
 #ifdef W3AA
  float a=clamp((1.0-abs(vS))*hw,0.0,1.0); if(a<=0.0) discard; gl_FragColor=vec4(diffuse,uOp*a);
 #else
@@ -1334,6 +1337,15 @@ const core=W3F.px>0?Math.max(W3F.min||0,W3F.px*(r.getPixelRatio()||1)):0,lw=core
 W3F.U.linewidth.value=lw;W3F.U.hw.value=lw/2;W3F.U.pull.value=W3F.pull;W3F.U.pullMax.value=W3F.pullMax;}
 function w3FatMat(col,op){w3FatInit();const m=new THREE.ShaderMaterial({uniforms:{diffuse:{value:new THREE.Color(col)},uOp:{value:op==null?1:op},resolution:W3F.U.resolution,linewidth:W3F.U.linewidth,hw:W3F.U.hw,uPull:W3F.U.pull,uPullMax:W3F.U.pullMax},
 vertexShader:W3F.vs,fragmentShader:W3F.fs,transparent:W3F.aa||(op!=null&&op<0.99),depthWrite:!W3F.aa});if(W3F.aa)m.defines={W3AA:1};m.opacity=0.5;return m;}
+function w3Hid(st){const h=st&&st.hid;return h==="solid"||h==="hide"?h:"dash";}
+const W3H={mat:null,n:0};try{window.__w3H=W3H;}catch(_){}
+function w3HidPass(r,scene,cam,col){if(!W3F.on||!W3F.U||!r)return;const U=W3F.U;
+if(!W3H.mat){W3H.mat=new THREE.ShaderMaterial({uniforms:{diffuse:{value:new THREE.Color(0x1d1f22)},uOp:{value:0.5},resolution:U.resolution,linewidth:U.linewidth,hw:U.hw,uPull:U.pull,uPullMax:U.pullMax},
+vertexShader:W3F.vs,fragmentShader:W3F.fs,transparent:true,depthWrite:false,depthFunc:THREE.GreaterDepth});W3H.mat.defines=W3F.aa?{W3AA:1,W3DASH:1}:{W3DASH:1};}
+if(col)W3H.mat.uniforms.diffuse.value.copy(col);
+const ac=r.autoClear,lm=cam.layers.mask,bg=scene.background,ov=scene.overrideMaterial,sm=r.shadowMap&&r.shadowMap.autoUpdate;
+r.autoClear=false;cam.layers.mask=2;scene.background=null;scene.overrideMaterial=W3H.mat;if(r.shadowMap)r.shadowMap.autoUpdate=false;
+try{r.render(scene,cam);W3H.n++;}finally{r.autoClear=ac;cam.layers.mask=lm;scene.background=bg;scene.overrideMaterial=ov;if(r.shadowMap)r.shadowMap.autoUpdate=sm;}}
 function w3FatGeo(arr){w3FatInit();const n=Math.floor(arr.length/6),P=new Float32Array(n*12),E=new Float32Array(n*12),C=new Float32Array(n*8),I=n*4>65535?new Uint32Array(n*6):new Uint16Array(n*6);
 for(let k=0;k<n;k++){const a=k*6;for(let v=0;v<4;v++){const o=(k*4+v)*3;P[o]=arr[a];P[o+1]=arr[a+1];P[o+2]=arr[a+2];E[o]=arr[a+3];E[o+1]=arr[a+4];E[o+2]=arr[a+5];C[(k*4+v)*2]=v&1?1:-1;C[(k*4+v)*2+1]=v>>1;}
 const b=k*4,i=k*6;I[i]=b;I[i+1]=b+1;I[i+2]=b+2;I[i+3]=b+2;I[i+4]=b+1;I[i+5]=b+3;}
@@ -1341,7 +1353,7 @@ const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.BufferAtt
 function w3FatPreObj(r){w3FatPre(r);}
 function w3FatOf(e){if(!W3F.on||!e||!e.geometry||e.geometry.index)return null;
 try{const pa=e.geometry.attributes.position;if(!pa||pa.count<2||!(pa.array instanceof Float32Array)||pa.itemSize!==3)return null;
-const f=new THREE.Mesh(w3FatGeo(pa.array),w3FatMat(e.material.color,e.material.opacity));f.userData.fat=1;f.raycast=()=>{};f.frustumCulled=false;f.renderOrder=10;
+const f=new THREE.Mesh(w3FatGeo(pa.array),w3FatMat(e.material.color,e.material.opacity));f.userData.fat=1;f.raycast=()=>{};f.frustumCulled=false;f.renderOrder=10;f.layers.mask=3;
 f.onBeforeRender=function(r){w3FatPre(r);const m=e.material,u=this.material.uniforms;u.diffuse.value.copy(m.color);u.uOp.value=m.opacity;};
 e.add(f);e.material.visible=false;e.userData.fat=f;return f;}catch(err){console.warn("w3fat",err);return null;}}
 function w3VC(mat){if(!mat||!mat.vertexColors)return mat;
@@ -1813,7 +1825,9 @@ m.material.emissive=sel||hov?hiC:new THREE.Color(0x000000);
 m.material.emissiveIntensity=sel?((st.wire||st.selected)&&!dk3?0.12:0.1):hov?0.18:0;
 m.children[0].material.color=sel?selLC:lineC;
 const wire=!!st.wire||(!!st.selected&&!sel&&!st.steps&&!dim);
-m.material.opacity=wire?(sel?(dk3?0.6:0.85):(st.wire?(dk3?W3OP.d:W3OP.l):(dk3?0.0:0.06))):dim?(u.glass?0.1:0.18):u.glass?(sel?0.45:0.22):sel?0.72:1;if(sel)m.material.transparent=true;m.material.depthWrite=!(dim||wire||u.glass);
+const LN=!!st.wire&&!!st.lines&&!sel,HD=!!st.wire&&!sel&&!dim&&w3Hid(st)!=="solid";
+m.material.opacity=LN?0:wire?(sel?(dk3?0.6:0.85):(st.wire?(dk3?W3OP.d:W3OP.l):(dk3?0.0:0.06))):dim?(u.glass?0.1:0.18):u.glass?(sel?0.45:0.22):sel?0.72:1;if(sel)m.material.transparent=true;m.material.depthWrite=HD||!(dim||wire||u.glass);
+{const cw=!(LN&&HD);if(m.material.colorWrite!==cw)m.material.colorWrite=cw;}
 m.children[0].material.opacity=wire?(dk3&&!sel?(w3v===3?0.5:0.7):0.95):dim?0.25:LOP;
 if(wire&&!sel)m.children[0].material.color=wireC;
 if(m.children[1])m.children[1].visible=!wire&&!dim&&st.holes!==false;
@@ -1832,18 +1846,20 @@ const lbx=lbCv.getContext("2d");
 const LB_PH=matchMedia("(pointer:coarse)").matches,LB_MAXC=LB_PH?28:48,LB_MAXP=LB_PH?70:140,LB_RAYS=LB_PH?120:240;
 const LB_SANS="-apple-system,system-ui,'Segoe UI',Roboto,Arial,sans-serif",LB_MONO=(getComputedStyle(document.documentElement).getPropertyValue("--f-mono")||"").trim()||"ui-monospace,Menlo,Consolas,monospace";
 const LB_FS=LB_PH?12:13.5;
-const F_NM="600 "+LB_FS+"px "+LB_SANS,F_DM="600 "+LB_FS+"px "+LB_MONO,F_POS="700 10.5px "+LB_MONO;
+const F_NM="600 "+LB_FS+"px "+LB_SANS,F_DM="600 "+LB_FS+"px "+LB_MONO;
+const LB_PS=LB_PH?13:14,F_POS="800 "+LB_PS+"px "+LB_SANS,F_POSS="800 "+Math.round(LB_PS*1.3)+"px "+LB_SANS;
 const lbM=new Map();
 const lbMeas=m=>{let o=lbM.get(m);if(o)return o;const u=m.userData;let nm=u.nm||"";
 nm="";
 lbx.font=F_NM;let wn=nm?lbx.measureText(nm).width:0;
 if(wn>132){while(nm.length>3&&lbx.measureText(nm+"…").width>132)nm=nm.slice(0,-1);nm=nm.trimEnd()+"…";wn=lbx.measureText(nm).width;}
-lbx.font=F_DM;const wd=lbx.measureText(u.dims||"").width;lbx.font=F_POS;const wp=u.art?Math.max(22,Math.ceil(lbx.measureText(u.art).width)+10):0;
+lbx.font=F_DM;const wd=lbx.measureText(u.dims||"").width;lbx.font=F_POS;const wp=u.art?Math.max(14,Math.ceil(lbx.measureText(u.art).width)+6):0;
 o={nm,w:Math.ceil(Math.max(wn,wd)+10),h:Math.ceil(nm?LB_FS*2+9:LB_FS+7),wp};lbM.set(m,o);return o;};
 let lbDpr=1,lbCol=null;
 const lbColors=()=>{const cs=getComputedStyle(layer||document.documentElement),ok=(v,d)=>{v=(v||"").trim();if(!v)return d;lbx.fillStyle="#010203";lbx.fillStyle=v;return lbx.fillStyle!=="#010203"?v:d;};
 const acc=ok(cs.getPropertyValue("--accent"),"#1d1f1e"),ai=ok(cs.getPropertyValue("--accent-ink"),"#ffffff");
-return{acc,ai,tape:ok(cs.getPropertyValue("--tape"),acc),ti:ok(cs.getPropertyValue("--tape-ink"),ai),tb:ok(cs.getPropertyValue("--ink"),"#1d1f1e")};};
+let sel=acc;try{lbx.fillStyle=acc;const hx=lbx.fillStyle;if(!bgDk&&/^#[0-9a-f]{6}$/i.test(hx)){const v=parseInt(hx.slice(1),16),l=(0.2126*(v>>16&255)+0.7152*(v>>8&255)+0.0722*(v&255))/255;if(l>0.45||l<0.12)sel="#1d5fb4";}}catch(_){}
+return{acc,ai,sel,tape:ok(cs.getPropertyValue("--tape"),acc),ti:ok(cs.getPropertyValue("--tape-ink"),ai),tb:ok(cs.getPropertyValue("--ink"),"#1d1f1e")};};
 const LB_INK=bgDk?"#f2f3f5":"#1d1f22",LB_HALO=bgDk?"rgba(28,29,32,.9)":"rgba(236,237,241,.92)";
 const lbRR=(x,y,w,h,r)=>{lbx.beginPath();lbx.moveTo(x+r,y);lbx.arcTo(x+w,y,x+w,y+h,r);lbx.arcTo(x+w,y+h,x,y+h,r);lbx.arcTo(x,y+h,x,y,r);lbx.arcTo(x,y,x+w,y,r);lbx.closePath();};
 const _lp=new THREE.Vector3(),_ld=new THREE.Vector3();
@@ -1854,14 +1870,12 @@ if(x<-90||x>W+90||y<-40||y>H+40)continue;
 if(r.k!=="p"){const cp=r.k==="cp",w=cp?o.w+o.wp+4:o.w,h=o.h,x0=Math.round(x-w/2)+0.5,y0=Math.round(y-h/2)+0.5,tx=cp?x0+o.wp+4+o.w/2:x0+w/2;
 const ink=r.sel?C.acc:LB_INK,halo=LB_HALO;lbx.lineJoin="round";lbx.lineWidth=3.5;lbx.strokeStyle=halo;
 const tt=(s,xx,yy)=>{lbx.strokeText(s,xx,yy);lbx.fillStyle=ink;lbx.fillText(s,xx,yy);};
-if(cp){const px=x0+3,py=y0+h/2-10;lbRR(px,py,o.wp-2,20,10);lbx.lineWidth=3.5;lbx.strokeStyle=halo;lbx.stroke();lbx.lineWidth=1.2;lbx.strokeStyle=ink;lbx.stroke();
-lbx.font=F_POS;lbx.lineWidth=3.5;lbx.strokeStyle=halo;tt(u.art,px+(o.wp-2)/2,y0+h/2+0.5);}
+if(cp){const px=x0+3;lbx.font=r.sel?F_POSS:F_POS;lbx.lineWidth=3.5;lbx.strokeStyle=halo;lbx.strokeText(u.art,px+(o.wp-2)/2,y0+h/2+0.5);lbx.fillStyle=r.sel?C.sel:LB_INK;lbx.fillText(u.art,px+(o.wp-2)/2,y0+h/2+0.5);}
 lbx.lineWidth=3.5;lbx.strokeStyle=halo;
 lbx.lineWidth=3;
 if(r.ang){lbx.save();lbx.translate(x,y);lbx.rotate(r.ang);lbx.font=F_DM;tt(u.dims,0,0.5);lbx.restore();}
 else if(o.nm){lbx.font=F_NM;tt(o.nm,tx,y0+LB_FS/2+4);lbx.font=F_DM;tt(u.dims,tx,y0+h-LB_FS/2-4);}else{lbx.font=F_DM;tt(u.dims,tx,y0+h/2+0.5);}}
-else{const w=o.wp,x0=x-w/2,y0=y-11;lbRR(x0,y0,w,22,11);lbx.fillStyle=r.sel?C.tape:"#fff";lbx.fill();lbx.lineWidth=1.3;lbx.strokeStyle=r.sel?C.tb:"#1d1f1e";lbx.stroke();
-lbx.fillStyle=r.sel?C.ti:"#1d1f1e";lbx.font=F_POS;lbx.fillText(u.art,x,y+0.5);}}}
+else{lbx.font=r.sel?F_POSS:F_POS;lbx.lineJoin="round";lbx.lineWidth=r.sel?4.5:3.5;lbx.strokeStyle=LB_HALO;lbx.strokeText(u.art,x,y+0.5);lbx.fillStyle=r.sel?C.sel:LB_INK;lbx.fillText(u.art,x,y+0.5);}}}
 let dirty=true;
 const corner=new THREE.Vector3(),lray=new THREE.Raycaster();
 let lbT=0,lbTm=0,lbG=null;const lbShown=[];
@@ -1911,7 +1925,7 @@ const done=[],over=R=>{const A=obb(R);return done.some(d=>{if(!R[4]&&!d[4])retur
 let nc=0,np=0,rays=0;
 for(const c of cand){const o=c.o;
 let cap=c.cap&&(c.sel||nc<LB_MAXC),pos=c.pos&&(c.sel||np<LB_MAXP);if(!cap&&!pos){if(nc>=LB_MAXC&&np>=LB_MAXP)break;continue;}
-const box=w=>[c.sx-w/2-2,c.sy-o.h/2-2,c.sx+w/2+2,c.sy+o.h/2+2],posR=[c.sx-o.wp/2-1,c.sy-12,c.sx+o.wp/2+1,c.sy+12];
+const box=w=>[c.sx-w/2-2,c.sy-o.h/2-2,c.sx+w/2+2,c.sy+o.h/2+2],posR=[c.sx-o.wp/2-1,c.sy-LB_PS*0.7,c.sx+o.wp/2+1,c.sy+LB_PS*0.7];
 let kind=null,R=null;
 if(cap&&pos&&!c.ang){R=box(o.w+o.wp+4);if(c.sel||!over(R))kind="cp";}
 if(!kind&&cap){R=box(o.w);if(c.ang)R.push(c.ang);if(c.sel||!over(R))kind="c";}
@@ -2083,6 +2097,7 @@ if(H&&el&&!el.hidden){const d=document.createElement("div");d.className="hole-in
 d.innerHTML=`<b>Отверстие ⌀${fmt(H.d)}</b> · ${H.through?"сквозное":"глубина "+fmt(H.depth)+" мм"} · ${H.face?"в пласти":"в торце"} · <span class="muted">${esc(H.name)}</span>`;
 el.appendChild(d);}}}}
 }
+st.pickAt=(x,y)=>pick({clientX:x,clientY:y});
 if(!st.meas)st.meas=[];
 const measGroup=new THREE.Group();measGroup.renderOrder=10;scene.add(measGroup);
 const mLine=new THREE.LineBasicMaterial({color:hiC,depthTest:false,transparent:true});
@@ -2185,7 +2200,7 @@ function orient(yaw,pitch){cancelAnimationFrame(orf);st.ortho=false;st.view="3d"
 let dy=yaw-st.yaw;dy=Math.atan2(Math.sin(dy),Math.cos(dy));const y0=st.yaw,p0=st.pitch,t0=st.target.clone(),d0=st.dist,d1=fitD(),s0=performance.now();
 const step=()=>{const k=Math.min(1,(performance.now()-s0)/350),e=1-Math.pow(1-k,3);st.yaw=y0+dy*e;st.pitch=p0+(pitch-p0)*e;st.target.copy(t0).multiplyScalar(1-e);st.dist=d0+(d1-d0)*e;place2();if(k<1)orf=requestAnimationFrame(step);};orf=requestAnimationFrame(step);}
 asm={renderer,ro,raf:0,st,measPanel,rebuildMeas,placeTag,orient,parts,fst:S.current&&S.current.fasteners,fm:opt.furnMesh,
-snap(){renderer.render(scene,cam);return renderer.domElement.toDataURL("image/png");},
+snap(){renderer.render(scene,cam);if(st.wire&&w3Hid(st)==="dash")w3HidPass(renderer,scene,cam,wireC);return renderer.domElement.toDataURL("image/png");},
 facades(){const F=items.filter(m=>m.userData.facade);return{n:F.length,ok:F.filter(m=>m.visible&&m.material.opacity>0.5&&(!m.material.map||!!(m.material.map.image&&(m.material.map.image.width||m.material.map.image.naturalWidth)))).length};},
 center(){st.yaw=-0.55;st.pitch=0.28;st.dist=fitD();st.target.set(0,0,0);st.ortho=false;st.view="3d";syncViewBtns();place2();},
 view(v){const a=VIEWS[v]||VIEWS["3d"];st.view=v;st.yaw=a[0];st.pitch=a[1];st.ortho=v!=="3d";st.target.set(0,0,0);st.dist=size*(v==="3d"?1.75:1.25);syncViewBtns();place2();}};
@@ -2278,7 +2293,7 @@ const BATCH=asmBatch(scene,items,opt._exactGroup,()=>asm&&asm.loop&&asm.loop.pok
 ray.layers.mask=lray.layers.mask=0xffffffff;
 asm.batch=BATCH;
 {const snap0=asm.snap;asm.snap=function(){try{BATCH&&BATCH.sync();}catch(_){}return snap0.apply(this,arguments);};}
-asm.loop=perfLoop({pre:()=>{try{BATCH&&BATCH.sync();}catch(e){console.warn("batch",e);}},dirty:()=>dirty,draw:()=>{renderer.render(scene,cam);if(dirty){updCube();updateLabels();}},sig:()=>perfSig(cam,scene)+"|"+canvas.width+"x"+canvas.height});
+asm.loop=perfLoop({pre:()=>{try{BATCH&&BATCH.sync();}catch(e){console.warn("batch",e);}},dirty:()=>dirty,draw:()=>{renderer.render(scene,cam);if(st.wire&&w3Hid(st)==="dash")w3HidPass(renderer,scene,cam,wireC);if(dirty){updCube();updateLabels();}},sig:()=>perfSig(cam,scene)+"|"+canvas.width+"x"+canvas.height});
 }
 function asmBatch(scene,items,exactG,poke,fu){
 if(typeof window!=="undefined"&&window.__noBatch)return null;
@@ -2290,19 +2305,19 @@ if(mt.color.getHex()!==u._c0||mt.map!==u._map0||mt.side!==THREE.FrontSide)return
 if(mt.map&&!(mt.map.image&&mt.map.image.width))return null;
 const ch=m.children,e=ch[0],h=ch[1],c=ch[2];if(ch.length>3||!e||!e.isLineSegments||e.children.length>(e.userData.fat?1:0))return null;
 if(h&&(!h.isMesh||h.children.length>1))return null;if(c&&!c.isLineSegments)return null;
-return(window.__kmV||0)+"|"+mt.opacity+"|"+(mt.depthWrite?1:0)+"|"+(e.visible?e.material.color.getHex()+"/"+e.material.opacity+"/"+e.renderOrder:"-")+"|"+(h&&h.visible?1:0)+"|"+(c&&c.visible?1:0);};
+return(window.__kmV||0)+"|"+mt.opacity+"|"+(mt.depthWrite?1:0)+(mt.colorWrite===false?"|cw0":"")+"|"+(e.visible?e.material.color.getHex()+"/"+e.material.opacity+"/"+e.renderOrder:"-")+"|"+(h&&h.visible?1:0)+"|"+(c&&c.visible?1:0);};
 const mk=(key,f)=>mats[key]||(mats[key]=f());
 const itemParts=(m,out)=>{const mt=m.material,ch=m.children,W=m.matrix;
-if(mt.opacity>0){const hex=mt.color.getHex(),op=mt.opacity,dw=mt.depthWrite;
+if(mt.opacity>0||mt.colorWrite===false){const hex=mt.color.getHex(),op=mt.opacity,dw=mt.depthWrite,cw=mt.colorWrite!==false;
 const vc=!!(mt.vertexColors&&m.geometry.attributes.color);
-out.push({key:"m|"+(mt.map?mt.map.uuid:hex)+"|"+op+"|"+dw+(vc?"|vc":""),ro:op<1?-2:0,mat:()=>w3Part(new THREE.MeshLambertMaterial({map:mt.map||null,color:hex,transparent:op<1,opacity:op,depthWrite:dw,vertexColors:vc})),geo:m.geometry,M:W,uv:!!mt.map,nor:true,col:vc});}
+out.push({key:"m|"+(mt.map?mt.map.uuid:hex)+"|"+op+"|"+dw+(vc?"|vc":"")+(cw?"":"|cw0"),ro:op<1?-2:0,mat:()=>w3Part(new THREE.MeshLambertMaterial({map:mt.map||null,color:hex,transparent:op<1,opacity:op,depthWrite:dw,colorWrite:cw,vertexColors:vc})),geo:m.geometry,M:W,uv:!!mt.map,nor:true,col:vc});}
 const e=ch[0];if(e.visible){e.updateMatrix();const em=e.material,hx=em.color.getHex(),eo=em.opacity,fat=!!e.userData.fat;
 out.push({key:"e|"+hx+"|"+eo+"|"+e.renderOrder+(fat?"|f":""),ro:fat?10:-1,line:true,fat,mat:()=>fat?w3FatMat(hx,eo):new THREE.LineBasicMaterial({color:hx,transparent:true,opacity:eo}),geo:e.geometry,M:new THREE.Matrix4().multiplyMatrices(W,e.matrix)});}
 const h=ch[1];if(h&&h.visible){h.updateMatrix();const HW=new THREE.Matrix4().multiplyMatrices(W,h.matrix);
 out.push({key:"h|"+h.material.uuid,ro:h.renderOrder,mat:()=>h.material,geo:h.geometry,M:HW});
 const r=h.children[0];if(r&&r.visible&&r.isLineSegments){r.updateMatrix();out.push({key:"r|"+r.material.uuid,ro:-1,line:true,mat:()=>r.material,geo:r.geometry,M:new THREE.Matrix4().multiplyMatrices(HW,r.matrix)});}}
 const c=ch[2];if(c&&c.visible){c.updateMatrix();out.push({key:"c|"+c.material.uuid,ro:c.renderOrder,line:true,mat:()=>c.material,geo:c.geometry,M:new THREE.Matrix4().multiplyMatrices(W,c.matrix)});}};
-const itemHide=(m,on)=>{const u=m.userData;u._m0.visible=!on&&!(m.material===u._m0&&u._m0.opacity===0);for(const c of m.children)c.traverse(x=>{x.layers.mask=on?0:1;});};
+const itemHide=(m,on)=>{const u=m.userData;u._m0.visible=!on&&!(m.material===u._m0&&u._m0.opacity===0&&u._m0.colorWrite!==false);for(const c of m.children)c.traverse(x=>{x.layers.mask=on?0:(x.userData&&x.userData.fat===1?3:1);});};
 items.forEach(m=>{const u=m.userData;u._m0=m.material;u._c0=m.material.color.getHex();u._map0=m.material.map||null;});
 const core=(list,sigOf,partsOf,hide,parentM,tag,each)=>{
 const n=list.length,inB=new Uint8Array(n),bs=new Array(n),snap=new Float64Array(n*16).fill(NaN),chg=new Float64Array(n).fill(-1e9);
@@ -2331,7 +2346,7 @@ if(g.index){const ix=g.index.array,cnt=g.index.count;for(let k=0;k<cnt;k++)idx[i
 vo+=c;});
 const geo=new THREE.BufferGeometry();geo.setAttribute("position",new THREE.BufferAttribute(pos,3));if(nor)geo.setAttribute("normal",new THREE.BufferAttribute(nor,3));if(uv)geo.setAttribute("uv",new THREE.BufferAttribute(uv,2));if(col)geo.setAttribute("color",new THREE.BufferAttribute(col,3));geo.setIndex(new THREE.BufferAttribute(idx,1));
 const mat=mk(P.key,P.mat),obj=P.fat?new THREE.Mesh(w3FatGeo(pos),mat):P.line?new THREE.LineSegments(geo,mat):new THREE.Mesh(geo,mat);
-if(P.fat){geo.dispose();obj.frustumCulled=false;obj.onBeforeRender=w3FatPreObj;}
+if(P.fat){geo.dispose();obj.frustumCulled=false;obj.onBeforeRender=w3FatPreObj;obj.layers.mask=3;}
 obj.renderOrder=P.ro||0;obj.matrixAutoUpdate=false;obj.raycast=()=>{};root.add(obj);});
 builtAt=now;}
 return{root,n:()=>root.children.length,members:()=>inB.reduce((a,b)=>a+b,0),
@@ -2348,7 +2363,7 @@ if(next<Infinity)later(next);
 return false;},
 stop(){clearTimeout(tmr);}};
 };
-const A=core(items,itemSig,itemParts,itemHide,null,"items",m=>{const u=m.userData,v=!(m.material===u._m0&&u._m0.opacity===0);if(u._m0.visible!==v)u._m0.visible=v;});
+const A=core(items,itemSig,itemParts,itemHide,null,"items",m=>{const u=m.userData,v=!(m.material===u._m0&&u._m0.opacity===0&&u._m0.colorWrite!==false);if(u._m0.visible!==v)u._m0.visible=v;});
 const fx=exactG?exactG.children.filter(o=>o.isMesh&&!o.children.length):[];
 const F=fx.length?core(fx,o=>o.visible&&o.material&&!Array.isArray(o.material)?o.material.uuid:null,
 (o,out)=>out.push({key:"f|"+o.material.uuid,mat:()=>o.material,geo:o.geometry,M:o.matrix,nor:!!o.geometry.attributes.normal,ro:o.renderOrder}),
@@ -25133,7 +25148,7 @@ document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest
 (function(){const st=document.createElement("style");st.textContent=`.cpd-ov .cpd-r{fill:#DCEBFF;stroke:#0A84FF;stroke-width:2.5;filter:drop-shadow(0 6px 10px rgba(0,0,0,.35))}.cpd-ov[data-st="bad"] .cpd-r{fill:#FFE3E0;stroke:#FF453A}.cpd-ov[data-st="move"] .cpd-r{fill:#E3F8E9;stroke:#30D158}.cpd-ov .cpd-t{fill:#000;font-weight:700;font-family:system-ui,sans-serif}
 html.cpd-on,html.cpd-on body{overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none}.cpd-note{margin:4px 0}`;document.head.appendChild(st);})();
 const CHK_ON=false;
-const CHK_BUILD="d6c56cfbcc";
+const CHK_BUILD="706d9a3be2";
 const CHK_LS="cehqr-chk-sent";
 const CHK={done:{},last:null,run:false};
 function chkSent(){try{return JSON.parse(localStorage.getItem(CHK_LS)||"{}")||{};}catch(_){return{};}}
@@ -32826,7 +32841,7 @@ return"Технолог 3D · "+({orders:"заказы",order:"заказ",part:
 function otzDev(){const w=Math.round(Math.min(window.innerWidth,(screen&&screen.width)||9999)),ua=navigator.userAgent||"";
 const os=/iPhone|iPad/.test(ua)?"iPhone":/Android/.test(ua)?"Android":/Windows/.test(ua)?"Windows":/Mac OS/.test(ua)?"Mac":"";
 return(w<900?"телефон":"компьютер")+(os?" ("+os+")":"")+", ширина "+w+(window.matchMedia&&matchMedia("(display-mode: standalone)").matches?", как приложение":"");}
-function otzVer(){const b="d6c56cfbcc";return/^__/.test(b)?"стенд":b;}
+function otzVer(){const b="706d9a3be2";return/^__/.test(b)?"стенд":b;}
 function otzDet(){return{view:otzView(),role:otzRole(),ver:otzVer(),dev:otzDev()};}
 function otzCss(){if(OTZ.css&&Date.now()-OTZ.cssAt<120000)return OTZ.css;let css="";for(const sh of Array.from(document.styleSheets)){try{for(const r of Array.from(sh.cssRules||[]))css+=r.cssText+"\n";}catch(_){}}
 OTZ.css=css.replace(/:root\b/g,"html").replace(/@font-face\s*\{[^}]*\}/g,"");OTZ.cssAt=Date.now();return OTZ.css;}
@@ -35424,37 +35439,40 @@ tag:'<path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3-8.7 8.7z"/><circle cx="8" 
 frame:'<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
 sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/>',
 walls:'<path d="M3 20V8l9-4 9 4v12"/><path d="M3 20h18M9 20v-6h6v6"/>',
-dot:'<circle cx="12" cy="12" r="2.2"/>'};
+dot:'<circle cx="12" cy="12" r="2.2"/>',
+vsolid:'<path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z" fill="currentColor" fill-opacity=".55"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/>',
+vtrans:'<path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z" fill="currentColor" fill-opacity=".12"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/><path d="M4 16.5 12 12l8 4.5" stroke-dasharray="2 2"/>',
+vlines:'<path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/>',
+more:'<circle cx="6" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="18" cy="12" r="1.3" fill="currentColor"/>',
+undo:'<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+ar:'<path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/>',
+down:'<path d="M6 9l6 6 6-6"/>',up:'<path d="M6 15l6-6 6 6"/>'};
 function dq3Svg(k,cls){return`<svg class="${cls||"dq3-ic"}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${DQ3_IC[k]||DQ3_IC.dot}</svg>`;}
 function dq3Cl(){return typeof clientMode==="function"&&clientMode();}
 function dq3St(){return(typeof asm!=="undefined"&&asm&&asm.st)||S.asmOrder||{};}
 function dq3On(){return S.view==="order"&&!!document.querySelector(".asm.full.dq");}
-const DQ3_KEEP=["hideFacades","wire","pos","holes","furn","labels"];
+const DQ3_KEEP=["hideFacades","wire","lines","hid","pos","holes","furn","labels"];
 function dq3Saved(){try{return JSON.parse(localStorage.getItem("t3d-row1")||"{}")||{};}catch(_){return{};}}
 function dq3Save(){const st=dq3St(),o=dq3Saved();DQ3_KEEP.forEach(k=>{if(st[k]!==undefined)o[k]=st[k];});o.lb19=1;o.lb26=1;try{localStorage.setItem("t3d-row1",JSON.stringify(o));}catch(_){}}
 function dq3Restore(st){if(!st||st._dq3)return false;st._dq3=1;const o=dq3Saved();let ch=false;
 if(st.labels===undefined&&!(o.lb26&&o.labels!==undefined)){st.labels=false;ch=true;}
 DQ3_KEEP.forEach(k=>{if(k==="labels"&&!o.lb26)return;if(o[k]!==undefined&&st[k]!==o[k]){st[k]=o[k];ch=true;}});return ch;}
-function dq3Items(){const st=dq3St(),cl=dq3Cl(),km=typeof kmRedOn==="function",R=[];
-if(typeof arCan==="function"&&arCan())R.push(["ar-home","Посмотреть у себя","ar",null]);
+const DQ3_VMN={solid:"сплошной",trans:"прозрачный",lines:"линии"};
+function dq3VM(st){return!st.wire?"solid":st.lines?"lines":"trans";}
+function dq3HidV(st){return typeof w3Hid==="function"?w3Hid(st):(st.hid||"dash");}
+function dq3Fac(st){return st.hideFacades?"off":st.openMode?"open":"on";}
+function dq3Items(){const st=dq3St(),cl=dq3Cl(),R=[],P=S.dq3pop||"";
 if(st.sameMode&&!cl)R.push(["asm-same","Такие же","same",true]);
+const vm=dq3VM(st);
+R.push(["dq3-vid","Вид: "+DQ3_VMN[vm],"v"+vm,null,"",P==="vid"]);
+if(!cl)R.push(["dq3-pok","Показать","eye",null,"",P==="pok"]);
 R.push(["asm-explode","Разбор","explode",!!st.explode]);
-R.push(["asm-facades","Без фасадов","facades",!!st.hideFacades]);
-if(!cl)R.push(["asm-labels","Размеры","dims",st.labels!==false,' data-dq3l="dims"']);
-if(!cl)R.push(["asm-holes","Отверстия","holes",st.holes!==false]);
-if(!cl)R.push(["dq-hide","Скрыть","hide",!!st.hideMode]);
-R.push(["dq-doors","Дверцы","doors",!!st.openMode]);
-R.push(["asm-wire","Каркас","wire",!!st.wire]);
-if(!cl)R.push(["asm-pos","Номера","pos",st.pos!==false]);
-if(!cl)R.push(["asm-furn","Фурнитура","furn",st.furn!==false]);
-if(!cl&&km)R.push(["km-red","Кромка","edge",!!kmRedOn()]);
-if(!cl)R.push(["dq-block","Блок","block",!!st.blockMode]);
-if(typeof asmWallsOn==="function"&&!(typeof realOn==="function"&&realOn()))R.push(["asm-walls","Стены","walls",asmWallsOn()]);
-if(typeof realOn==="function"&&realOn())R.push(["real-photo","Фото","photo",null]);
-if(!(typeof realOn==="function"&&realOn()))R.push(["asm-bg",typeof w3BgDark==="function"&&w3BgDark()?"Фон: тёмный":"Фон: светлый","bg",null]);
-if(cl)R.push(["dq-shot","Снимок","photo",null]);
+if(!cl)R.push(["dq3-skr","Скрыть","hide",null,"",P==="skr"]);
+R.push(["dq3-esh","Ещё","more",null,"",P==="esh"]);
 return R;}
-function dq3BtnHtml(x){return`<button type="button" class="dq3-b" data-act="${x[0]}"${x[3]!=null?` aria-pressed="${!!x[3]}"`:""}${x[4]||""} aria-label="${esc(x[1])}"><span class="dq3-c">${dq3Svg(x[2])}</span><span class="dq3-t">${esc(x[1])}</span></button>`;}
+function dq3BtnHtml(x){const pop=x[5]!=null;
+return`<button type="button" class="dq3-b${pop?" dq3-pb":""}" data-act="${x[0]}"${x[3]!=null?` aria-pressed="${!!x[3]}"`:""}${pop?` aria-haspopup="true" aria-expanded="${!!x[5]}"`:""}${x[4]||""} aria-label="${esc(x[1])}"><span class="dq3-c">${dq3Svg(x[2])}</span><span class="dq3-t">${esc(x[1])}</span></button>`;}
+function dq3RowHtml(){return dq3Items().map(dq3BtnHtml).join("");}
 function dq3Title(){const oid=(S.current&&S.current.orderId)||"",o=(S.orders&&S.orders[oid])||{};
 const n=(S.current&&S.current.parts||[]).length||+o.count||0,pl=typeof opPl==="function"?opPl(n,"деталь","детали","деталей"):"дет.";
 return{name:String(o.name||"").trim()||("Заказ "+oid),sub:(oid?"№ "+oid:"")+(n?" · "+n+" "+pl:"")};}
@@ -35466,12 +35484,11 @@ try{const i=h.indexOf('<div class="dq-cube"');const rest=i>=0?h.slice(i):"";
 const b=(act,ic,title)=>`<button type="button" class="dq-b dq3-tb" data-act="${act}" title="${title}" aria-label="${title}">${dq3Svg(ic,"")}</button>`;
 const sl=S.dq3x||0;
 return`<div class="dq-bar dq3-top"><div class="dq-l">${b("dq-close","back","Назад — к странице заказа")}</div>${dq3Top()}<div class="dq-r"></div></div>`
-+`<div class="dq3-row" role="toolbar" aria-label="Показать на модели" data-x="${sl}"><div class="dq3-in">${dq3Items().map(dq3BtnHtml).join("")}</div></div>`+rest;}
++`<div class="dq3-row" role="toolbar" aria-label="Показать на модели" data-x="${sl}"><div class="dq3-in">${dq3RowHtml()}</div></div>`+rest;}
 catch(e){console.error(e);return h;}};}
 function dq3Sync(){const row=document.querySelector(".asm.full.dq .dq3-row");if(!row)return;
-const M={};dq3Items().forEach(x=>M[x[0]]=x);let need=false;
-row.querySelectorAll(".dq3-b").forEach(b=>{const x=M[b.dataset.act];if(!x){need=true;return;}if(x[3]!=null){const v=String(!!x[3]);if(b.getAttribute("aria-pressed")!==v)b.setAttribute("aria-pressed",v);}});
-if(need||Object.keys(M).length!==row.querySelectorAll(".dq3-b").length){const inn=row.querySelector(".dq3-in");if(inn)inn.innerHTML=dq3Items().map(dq3BtnHtml).join("");}
+const inn=row.querySelector(".dq3-in"),h=dq3RowHtml();if(inn&&inn.dataset.h!==h){inn.innerHTML=h;inn.dataset.h=h;}
+try{dq3PopSync();dq3HidSync();}catch(e){console.error(e);}
 const pk=document.getElementById("asmPick"),box=row.closest(".asm");if(box)box.classList.toggle("dq3-pk",!!(pk&&!pk.hidden));}
 function dq3After(){if(!dq3On()){dq3Close(true);return;}
 const row=document.querySelector(".asm.full.dq .dq3-row");if(row&&!row.dataset.w){row.dataset.w=1;row.scrollLeft=+row.dataset.x||0;
@@ -35574,11 +35591,13 @@ function dq3Esc(e){if(e.key!=="Escape"||e.defaultPrevented||e.isComposing)return
 if(S.view!=="order"||!S.dqFull||dq3Cl()||typeof opOn!=="function"||!opOn()||S.backShop)return;
 if(!document.querySelector(".asm.full"))return;
 const t=e.target;if(t&&(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)||t.isContentEditable))return;
+if(document.getElementById("dq3Ctx")||S.dq3pop||S.dq3hl){e.preventDefault();e.stopImmediatePropagation();dq3CtxClose();dq3PopClose();if(S.dq3hl){S.dq3hl=false;dq3HidSync();}return;}
 if(dq3EscBusy())return;
 e.preventDefault();e.stopImmediatePropagation();
 const st=dq3St();if(st.measure){const b=document.querySelector('.asm.full [data-act="asm-measure"]');if(b){b.click();return;}}
 const pk=document.getElementById("asmPick"),cl=pk&&!pk.hidden&&pk.querySelector('[data-act="asm-sel-clear"]');
-if(cl){cl.click();return;}
+if(cl){dq3CtxClose();cl.click();return;}
+if(!st.steps&&Object.keys(st.hidden||{}).some(c=>st.hidden[c])){dq3Do("asm-showall");return;}
 dq3Back();}
 function dq3Back(){S.dqFull=false;if(S.op){S.op.sec=null;S.op.ret3d=false;}document.body.classList.remove("has-full");
 try{history.replaceState(null,"","#"+S.current.orderId);}catch(_){}
@@ -35602,8 +35621,9 @@ document.addEventListener("touchend",()=>{if(y0==null||!el)return;const p=el;y0=
 if(dy>50){const c=p.querySelector('[data-act="asm-sel-clear"]');if(c)c.click();else{try{if(asm){asm.st.selected=null;asm.st.multi={};asm.st.apply();}showPick(null);}catch(_){}}}},{passive:true});})();
 if(typeof dqHelp==="function"){dqHelp=function(){const d=document.createElement("div");d.className="modal dq-hm";d.innerHTML=`<div class="modal-card" role="dialog" aria-label="Как пользоваться"><h2>Как пользоваться</h2>
   <p>Один палец — вращать. Два пальца — приблизить и сдвинуть. Двойное касание по пустому месту — модель в центр.</p>
-  <p>Нажмите на деталь — внизу её карточка: присадка, «Только эта», стрелки к соседней детали. Смахните карточку вниз — вернутся кнопки.</p>
-  <p>Кнопки внизу листаются вбок. «Размеры» — размеры на деталях; подержите «Размеры» — линии изделий.</p>
+  <p>Нажмите на деталь — внизу её карточка: присадка, стрелки к соседней детали. Смахните карточку вниз — вернутся кнопки.</p>
+  <p>Внизу: «Вид» — сплошной, прозрачный или линии, невидимые линии и фасады; «Показать» — размеры, номера, отверстия, кромка, фурнитура; «Скрыть» — что скрыто; «Ещё» — весь вид, стены, фон.</p>
+  <p>Нажмите на деталь — рядом меню «Скрыть · Только эту · Только этот блок». На компьютере — правая кнопка мыши и клавиши H, I, B; Esc — показать всё.</p>
   <p>Нажмите на название заказа вверху — снимок, договор, ошибка в заказе, сканер и другое. Вид спереди, раскрой, закупка — на странице заказа («‹»).</p>
   <div style="text-align:right"><button class="btn primary" data-act="dq-help-x">Понятно</button></div></div>`;document.body.appendChild(d);};}
 (function(){const st=document.createElement("style");st.id="dq3Css";st.textContent=`
@@ -35681,8 +35701,170 @@ body:has(.asm.full.dq .dq3-row) .inst-ban{display:none!important}   /* «Пос�
 /* 22.11 один набор кнопок 3D: маленький вид 3D внутри страницы заказа (сотруднику) — без своей старой панели («Размер, Несколько, Такие же…»): только модель и «Открыть 3D» */
 body:not(.has-full) .asm.dq:not(.full)>.asm-tools:not(.cli) .grp:not(.end){display:none!important}
 body:not(.has-full) .asm.dq:not(.full)>.asm-tools:not(.cli) .grp.end button span{display:inline!important}
+/* 04.12 нижняя панель 3D из 5 кнопок и окошки (макет maket_3dpanel_v1): тёмные окошки над строкой, кнопки и строки ≥ 44 px; движение — как у листа (0,18 с, та же кривая) */
+@media (max-width:699px){.dq3-in{justify-content:space-around;padding:0 4px}html .asm.full.dq .dq3-row{-webkit-mask-image:none;mask-image:none}.dq3-b{min-width:60px;padding:2px 2px!important}.dq3-b[data-act="dq3-vid"] .dq3-t{font-size:12.5px;letter-spacing:-.2px}}
+.dq3-b[aria-expanded="true"] .dq3-c{background:var(--ink,#111);color:var(--bg,#fff);border-color:var(--ink,#111)}
+.dq3-b[aria-expanded="true"] .dq3-t{color:var(--ink,#111);font-weight:600}
+.dq3-pop,.dq3-hid,.dq3-ctx{position:absolute;z-index:9;background:rgba(28,28,30,.96);color:#f2f2f2;border:1px solid rgba(255,255,255,.1);border-radius:16px;box-shadow:0 12px 32px rgba(0,0,0,.28);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);font:500 15px/1.25 var(--f-body,system-ui);box-sizing:border-box}
+.dq3-pop{padding:10px 12px 12px;max-height:calc(100% - 140px);overflow-y:auto;overscroll-behavior:contain;animation:dq3pop .18s cubic-bezier(.2,.8,.2,1)}
+@keyframes dq3pop{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.dq3-ph{margin:6px 2px 8px;font:700 12px/1.2 var(--f-body,system-ui);letter-spacing:.06em;text-transform:uppercase;color:#aeaeae}
+.dq3-pt{margin:2px 2px 8px;font:400 13px/1.35 var(--f-body,system-ui);color:#c7c7c7}.dq3-pt.dq3-mut{color:#8e8e8e}
+.dq3-vcs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:6px}
+.dq3-vc{min-height:72px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:0;border-radius:12px;background:rgba(255,255,255,.08);color:#f2f2f2;font:500 14px var(--f-body,system-ui);cursor:pointer;transition:background-color .15s,color .15s}
+.dq3-vc .dq3-vi{width:28px;height:28px}
+.dq3-vc[aria-pressed="true"],.dq3-seg button[aria-pressed="true"]{background:#fff;color:#111;font-weight:700}
+.dq3-seg{display:flex;gap:2px;padding:3px;border-radius:12px;background:rgba(255,255,255,.08);margin-bottom:6px}
+.dq3-seg button{flex:1 1 0;min-width:0;min-height:44px;padding:4px 6px;border:0;border-radius:10px;background:transparent;color:#f2f2f2;font:500 14px/1.15 var(--f-body,system-ui);cursor:pointer;transition:background-color .15s,color .15s}
+.dq3-ck,.dq3-er{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:8px 4px;border:0;border-bottom:1px solid rgba(255,255,255,.08);background:transparent;color:#f2f2f2;font:500 16px/1.25 var(--f-body,system-ui);text-align:left;cursor:pointer}
+.dq3-pop>.dq3-ck:last-child,.dq3-pop>.dq3-er:last-child{border-bottom:0}
+.dq3-er .dq3-ic{width:22px;height:22px;flex:none}
+.dq3-box{flex:none;width:22px;height:22px;border-radius:6px;border:2px solid #aeaeae;display:grid;place-items:center;box-sizing:border-box}
+.dq3-box svg{width:16px;height:16px}
+.dq3-ck[aria-pressed="true"] .dq3-box{background:#fff;border-color:#fff;color:#111}
+.dq3-pop button:focus-visible,.dq3-hid button:focus-visible,.dq3-ctx button:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.dq3-hid{left:12px;top:calc(64px + var(--sat,env(safe-area-inset-top,0px)));max-width:min(340px,calc(100% - 24px));padding:0;overflow:hidden}
+.dq3-hbar{display:flex;align-items:center}
+.dq3-hb,.dq3-hr{min-height:44px;border:0;background:transparent;color:#f2f2f2;font:600 15px var(--f-body,system-ui);cursor:pointer;display:flex;align-items:center;gap:6px;padding:0 12px}
+.dq3-hb b{font-weight:800}.dq3-hb .dq3-hc{width:16px;height:16px}
+.dq3-hr{color:#fff;font-weight:800;padding-left:4px;text-decoration:underline;text-underline-offset:3px}
+.dq3-hlst{max-height:min(46vh,340px);overflow-y:auto;overscroll-behavior:contain;border-top:1px solid rgba(255,255,255,.1);padding:2px 0}
+.dq3-hrw{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:4px 12px;border:0;background:transparent;color:#f2f2f2;font:500 15px var(--f-body,system-ui);text-align:left;cursor:pointer}
+.dq3-hrw .dq3-hp{flex:none;min-width:52px;color:#aeaeae;font-size:13.5px}.dq3-hrw .dq3-hn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dq3-hrw .dq3-ic{width:20px;height:20px;color:#fff;flex:none}
+.dq3-ctx{width:250px;padding:6px 0 4px;animation:dq3pop .15s cubic-bezier(.2,.8,.2,1)}
+.dq3-ch{margin:4px 14px 4px;font:500 13px/1.3 var(--f-body,system-ui);color:#aeaeae;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dq3-ctx button{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;padding:0 14px;border:0;border-top:1px solid rgba(255,255,255,.08);background:transparent;color:#f2f2f2;font:500 16px var(--f-body,system-ui);cursor:pointer;text-align:left}
+.dq3-ctx button:active,.dq3-hrw:active,.dq3-ck:active,.dq3-er:active{background:rgba(255,255,255,.08)}
+@media (hover:hover){.dq3-ctx button:hover,.dq3-hrw:hover,.dq3-ck:hover,.dq3-er:hover{background:rgba(255,255,255,.07)}}
+.dq3-ctx kbd{font:600 12px var(--f-mono,ui-monospace,monospace);color:#aeaeae;border:1px solid rgba(255,255,255,.25);border-radius:5px;padding:1px 6px}
+.dq3-cf{margin:4px 14px 6px;font:400 12.5px/1.35 var(--f-body,system-ui);color:#8e8e8e}
+html .asm.full.dq .asm-unhide{display:none!important}   /* «Показать скрытые» и «вернуть последнюю» — теперь плашка «Скрыто N · Вернуть все» */
+html .asm.full.dq #asmPick [data-act="asm-iso"]{display:none!important}   /* «Только эту» — в меню у детали (одна кнопка на экране) */
+@media (prefers-reduced-motion:reduce){.dq3-pop,.dq3-ctx{animation:none}}
+/* общие стили кнопок приложения сильнее — у окошек 3D свои цвета и высота (!important) */
+html .dq3-pop button,html .dq3-hid button,html .dq3-ctx button{color:#f2f2f2!important;background:transparent!important;min-height:46px!important;box-shadow:none!important;text-transform:none!important}
+html .dq3-pop .dq3-vc{background:rgba(255,255,255,.08)!important;min-height:72px!important}
+html .dq3-pop .dq3-vc[aria-pressed="true"],html .dq3-pop .dq3-seg button[aria-pressed="true"]{background:#fff!important;color:#111!important}
+html .dq3-pop .dq3-ck[aria-pressed="true"] .dq3-box{background:#fff;border-color:#fff;color:#111}
+html .dq3-hid .dq3-hr,html .dq3-hrw .dq3-ic{color:#fff!important}
+html .asm.full.dq:has(#dq3Ctx) #asmPick [data-act="asm-hide"]{display:none!important}   @media (min-width:700px){html .dq3-pop button,html .dq3-hid button,html .dq3-ctx button{min-height:52px!important}}   /* компьютер: у страницы zoom 0,86 — 52 px = 44 px на экране */
+/* меню у детали открыто — «Скрыть» только в нём */
 `;document.head.appendChild(st);})();
-try{window.vtx3d={items:dq3Items,sheet:dq3SheetItems,open:dq3Open,close:dq3Close};}catch(_){}
+const DQ3_CHK='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function dq3PcKeys(){try{return matchMedia("(pointer:fine)").matches;}catch(_){return false;}}
+function dq3Ck(a,n,on,extra){return`<button type="button" class="dq3-ck" data-act="${a}" aria-pressed="${!!on}"${extra||""}><i class="dq3-box" aria-hidden="true">${on?DQ3_CHK:""}</i><span>${n}</span></button>`;}
+function dq3Seg(act,cur,L,lab){return`<div class="dq3-seg" role="group" aria-label="${lab}">${L.map(([v,n])=>`<button type="button" data-act="${act}" data-v="${v}" aria-pressed="${cur===v}">${n}</button>`).join("")}</div>`;}
+function dq3HidList(){const st=dq3St(),H=st.hidden||{},cs=Object.keys(H).filter(c=>H[c]).reverse();
+const rows=cs.slice(0,60).map(c=>{const p=typeof partByCode==="function"?partByCode(c):null;if(!p)return"";
+return`<button type="button" class="dq3-hrw" data-act="dq3-unh" data-code="${esc(c)}" aria-label="Вернуть: ${esc((p.art?"поз. "+p.art+" ":"")+p.name)}"><span class="dq3-hp">${p.art?"поз. "+esc(p.art):""}</span><span class="dq3-hn">${esc(p.name||"Деталь")}</span>${dq3Svg("undo")}</button>`;}).join("");
+return rows+(cs.length>60?`<p class="dq3-pt">и ещё ${cs.length-60}</p>`:"");}
+function dq3PopHtml(k){const st=dq3St(),cl=dq3Cl(),real=typeof realOn==="function"&&realOn();
+if(k==="vid"){const vm=dq3VM(st);
+const cube=(v,n)=>`<button type="button" class="dq3-vc" data-act="dq3-vm" data-v="${v}" aria-pressed="${vm===v}">${dq3Svg("v"+v,"dq3-vi")}<span>${n}</span></button>`;
+return`<p class="dq3-ph">Вид отображения</p><div class="dq3-vcs" role="group" aria-label="Вид отображения">${cube("solid","Сплошной")}${cube("trans","Прозрачный")}${cube("lines","Линии")}</div>`
++`<p class="dq3-ph">Невидимые линии</p>`+dq3Seg("dq3-hid",dq3HidV(st),[["solid","Сплошные"],["dash","Пунктир"],["hide","Скрыть"]],"Невидимые линии")
++(vm==="solid"?`<p class="dq3-pt">Видны в «Прозрачном» и «Линиях»</p>`:"")
++`<p class="dq3-ph">Фасады</p>`+dq3Seg("dq3-fac",dq3Fac(st),[["on","На месте"],["open","Открыть дверцы"],["off","Убрать"]],"Фасады");}
+if(k==="pok"){const km=typeof kmRedOn==="function",md=km&&typeof asm!=="undefined"&&asm&&typeof asm.modDims==="function"&&asm.modDims();
+return`<p class="dq3-ph">Показать на модели</p>`+dq3Ck("asm-labels","Размеры",st.labels!==false)+dq3Ck("asm-pos","Номера",st.pos!==false)+dq3Ck("asm-holes","Отверстия",st.holes!==false)
++(km?dq3Ck("km-red","Кромка",!!kmRedOn()):"")+dq3Ck("asm-furn","Фурнитура",st.furn!==false)+(md?dq3Ck("km-dims","Линии изделия",S.asmDims!==false):"");}
+if(k==="skr"){const n=Object.keys(st.hidden||{}).filter(c=>st.hidden[c]).length;
+return`<p class="dq3-ph">Скрыть детали</p><p class="dq3-pt">Нажмите на деталь — рядом появится меню: «Скрыть», «Только эту», «Только этот блок».</p>`
++(dq3PcKeys()?`<p class="dq3-pt">Правая кнопка мыши — то же меню. Клавиши: H — скрыть, I — только эту, B — только этот блок, Esc — показать всё.</p>`:"")
++(n?"":`<p class="dq3-pt dq3-mut">Сейчас ничего не скрыто.</p>`);}
+if(k==="esh"){let h=`<p class="dq3-ph">Ещё</p>`;
+if(typeof arCan==="function"&&arCan())h+=`<button type="button" class="dq3-er" data-act="ar-home">${dq3Svg("ar")}<span>Посмотреть у себя</span></button>`;
+if(cl)h+=`<button type="button" class="dq3-er" data-act="dq-shot">${dq3Svg("photo")}<span>Снимок</span></button>`;
+if(real)h+=`<button type="button" class="dq3-er" data-act="real-photo">${dq3Svg("photo")}<span>Фото</span></button>`;
+h+=`<button type="button" class="dq3-er" data-act="asm-center">${dq3Svg("frame")}<span>Весь вид</span></button>`;
+if(typeof asmWallsOn==="function"&&!real)h+=dq3Ck("asm-walls","Стены",asmWallsOn());
+if(!real)h+=`<button type="button" class="dq3-er" data-act="asm-bg">${dq3Svg("bg")}<span>${typeof w3BgDark==="function"&&w3BgDark()?"Фон: тёмный":"Фон: светлый"}</span></button>`;
+return h;}
+return"";}
+function dq3Box(){return document.querySelector(".asm.full.dq");}
+function dq3Scale(box){const r=box.getBoundingClientRect();return{r,k:box.offsetWidth?r.width/box.offsetWidth:1};}
+function dq3PopOpen(k){const box=dq3Box();if(!box)return;dq3CtxClose();S.dq3pop=k;
+if(k==="skr"&&Object.keys(dq3St().hidden||{}).some(c=>dq3St().hidden[c])){S.dq3pop=null;S.dq3hl=!S.dq3hl;dq3Sync();return;}
+let p=document.getElementById("dq3Pop");if(!p||p.parentNode!==box){if(p)p.remove();p=document.createElement("div");p.id="dq3Pop";p.className="dq3-pop";p.setAttribute("role","dialog");box.appendChild(p);}
+p.dataset.k=k;p.setAttribute("aria-label",{vid:"Вид отображения",pok:"Показать на модели",skr:"Скрыть детали",esh:"Ещё"}[k]||"");
+p.innerHTML=dq3PopHtml(k);p.dataset.h=p.innerHTML;dq3Sync();dq3PopPlace();}
+function dq3PopClose(){const p=document.getElementById("dq3Pop");if(p)p.remove();if(S.dq3pop){S.dq3pop=null;dq3Sync();}}
+function dq3PopSync(){const p=document.getElementById("dq3Pop");if(!S.dq3pop||!dq3On()){if(p)p.remove();if(S.dq3pop&&!dq3On())S.dq3pop=null;return;}
+if(!p){const k=S.dq3pop;S.dq3pop=null;if(dq3Box())dq3PopOpen(k);return;}const h=dq3PopHtml(S.dq3pop);if(p.dataset.h!==h){p.innerHTML=h;p.dataset.h=p.innerHTML;}dq3PopPlace();}
+function dq3PopPlace(){const p=document.getElementById("dq3Pop"),box=dq3Box(),row=box&&box.querySelector(".dq3-row");if(!p||!row)return;
+const{r,k}=dq3Scale(box),rr=row.getBoundingClientRect(),W=box.clientWidth,b=row.querySelector(`[data-act="dq3-${S.dq3pop}"]`);
+p.style.bottom=Math.max(8,(r.bottom-rr.top)/k+8)+"px";
+if(W<700){p.style.left="10px";p.style.right="10px";p.style.width="auto";return;}
+const w=Math.min(380,W-20),br=b?b.getBoundingClientRect():rr;let L=((br.left+br.width/2)-r.left)/k-w/2;L=Math.max(10,Math.min(W-w-10,L));
+p.style.left=L+"px";p.style.right="auto";p.style.width=w+"px";}
+function dq3HidSync(){const box=dq3Box(),st=dq3St();let el=document.getElementById("dq3Hid");
+const n=box&&!dq3Cl()&&!st.steps?Object.keys(st.hidden||{}).filter(c=>st.hidden[c]).length:0;
+if(!n){if(el)el.remove();S.dq3hl=false;return;}
+if(!el||el.parentNode!==box){if(el)el.remove();el=document.createElement("div");el.id="dq3Hid";el.className="dq3-hid";box.appendChild(el);}
+const open=!!S.dq3hl,h=`<div class="dq3-hbar"><button type="button" class="dq3-hb" data-act="dq3-hl" aria-expanded="${open}">Скрыто <b>${n}</b>${dq3Svg(open?"up":"down","dq3-hc")}</button><button type="button" class="dq3-hr" data-act="asm-showall">Вернуть все</button></div>`
++(open?`<div class="dq3-hlst" role="list">${dq3HidList()}</div>`:"");
+if(el.dataset.h!==h){const sc=el.querySelector(".dq3-hlst"),t=sc?sc.scrollTop:0;el.innerHTML=h;el.dataset.h=h;const s2=el.querySelector(".dq3-hlst");if(s2)s2.scrollTop=t;}}
+if(typeof syncShowAll==="function"){const _dq3SSA=syncShowAll;syncShowAll=function(){const r=_dq3SSA.apply(this,arguments);try{dq3HidSync();}catch(_){}return r;};}
+const DQ3C={tap:null,down:null,code:null};
+function dq3Mods(){return new Set(((S.current&&S.current.parts)||[]).filter(p=>p.box).map(p=>String(p.mod||""))).size;}
+function dq3CtxOpen(code,cx,cy){const box=dq3Box(),p=typeof partByCode==="function"?partByCode(code):null;if(!box||!p)return;dq3PopClose();
+let m=document.getElementById("dq3Ctx");if(!m||m.parentNode!==box){if(m)m.remove();m=document.createElement("div");m.id="dq3Ctx";m.className="dq3-ctx";m.setAttribute("role","menu");box.appendChild(m);}
+const pc=dq3PcKeys(),kb=k=>pc?`<kbd>${k}</kbd>`:"",c=esc(code);
+m.setAttribute("aria-label",(p.art?"поз. "+p.art+" · ":"")+(p.name||"Деталь"));
+m.innerHTML=`<p class="dq3-ch">${p.art?"поз. "+esc(p.art)+" · ":""}${esc(p.name||"Деталь")}</p>`
++`<button type="button" role="menuitem" data-act="asm-hide" data-code="${c}"><span>Скрыть</span>${kb("H")}</button>`
++`<button type="button" role="menuitem" data-act="asm-iso" data-code="${c}"><span>Только эту</span>${kb("I")}</button>`
++(dq3Mods()>1?`<button type="button" role="menuitem" data-act="dq3-oblk" data-code="${c}"><span>Только этот блок</span>${kb("B")}</button>`:"")
++(pc?`<p class="dq3-cf">Правая кнопка мыши — то же · Esc — показать всё</p>`:"");
+DQ3C.code=code;
+const{r,k}=dq3Scale(box),W=box.clientWidth,H=box.clientHeight,x=(cx-r.left)/k,y=(cy-r.top)/k,w=m.offsetWidth,h=m.offsetHeight;
+let lim=H-8;const pk=document.getElementById("asmPick");if(pk&&!pk.hidden&&W<700){const pr=pk.getBoundingClientRect();if(pr.height)lim=Math.min(lim,(pr.top-r.top)/k-8);}
+const top0=W<700?64:8;let L=x+14,T=y+10;if(L+w>W-8)L=x-14-w;L=Math.max(8,Math.min(W-w-8,L));if(T+h>lim)T=lim-h;T=Math.max(top0,T);
+m.style.left=L+"px";m.style.top=T+"px";}
+function dq3CtxClose(){const m=document.getElementById("dq3Ctx");if(m)m.remove();DQ3C.code=null;}
+function dq3CtxOnPick(code){const t=DQ3C.tap;DQ3C.tap=null;
+if(!code||String(code).startsWith("F:")||!dq3On()||dq3Cl()){dq3CtxClose();return;}
+const st=dq3St(),n=Object.keys(st.multi||{}).filter(c=>st.multi[c]).length;if(n>1||st.steps||st.measure){dq3CtxClose();return;}
+if(t&&performance.now()-t.t<900)dq3CtxOpen(code,t.x,t.y);else if(DQ3C.code!==code)dq3CtxClose();}
+if(typeof showPick==="function"){const _dq3SP2=showPick;showPick=function(code){const r=_dq3SP2.apply(this,arguments);try{dq3CtxOnPick(code);}catch(e){console.error(e);}return r;};}
+function dq3Cv(t){return t&&t.tagName==="CANVAS"&&t.closest&&t.closest(".asm.full.dq")&&t.id==="asm";}
+document.addEventListener("pointerdown",e=>{if(dq3Cv(e.target)){DQ3C.down={x:e.clientX,y:e.clientY,b:e.button};dq3CtxClose();if(S.dq3pop)dq3PopClose();if(S.dq3hl){S.dq3hl=false;dq3HidSync();}}},true);
+document.addEventListener("pointerup",e=>{const d=DQ3C.down;if(!d||!dq3Cv(e.target))return;if(e.button===0&&d.b===0&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<10)DQ3C.tap={x:e.clientX,y:e.clientY,t:performance.now()};},true);
+document.addEventListener("contextmenu",e=>{if(!dq3Cv(e.target)||dq3Cl())return;const d=DQ3C.down;e.preventDefault();
+if(d&&d.b===2&&Math.hypot(e.clientX-d.x,e.clientY-d.y)>=6)return;
+const st=dq3St();if(typeof st.pickAt!=="function")return;DQ3C.tap={x:e.clientX,y:e.clientY,t:performance.now()};st.pickAt(e.clientX,e.clientY);},true);
+function dq3Do(act,code){const box=dq3Box();if(!box)return;const b=document.createElement("button");b.type="button";b.hidden=true;b.dataset.act=act;if(code)b.dataset.code=code;box.appendChild(b);try{b.click();}finally{b.remove();}}
+function dq3OnlyBlock(code){if(typeof asm==="undefined"||!asm||!asm.st)return;const st=asm.st,p=partByCode(code);if(!p)return;const md=String(p.mod||"");
+st.hidden={};(S.current.parts||[]).forEach(q=>{if(String(q.mod||"")!==md)st.hidden[q.code]=true;});st.apply();if(typeof syncShowAll==="function")syncShowAll();}
+function dq3Typing(t){return t&&(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)||t.isContentEditable);}
+window.addEventListener("keydown",e=>{if(e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.repeat)return;const K={KeyH:"h",KeyI:"i",KeyB:"b"}[e.code];if(!K)return;
+if(!dq3On()||dq3Cl()||dq3Typing(e.target)||dq3EscBusy())return;const st=dq3St(),sel=st.selected;if(!sel||String(sel).startsWith("F:"))return;
+const multi=Object.keys(st.multi||{}).filter(c=>st.multi[c]).length>1;e.preventDefault();dq3CtxClose();
+if(K==="h")dq3Do(multi?"asm-sel-hide":"asm-hide",sel);else if(K==="i")dq3Do(multi?"asm-sel-only":"asm-iso",sel);else if(dq3Mods()>1)dq3OnlyBlock(sel);});
+window.addEventListener("click",ev=>{const t=ev.target.closest&&ev.target.closest("[data-act]"),a=t&&t.dataset.act||"";
+const inPop=ev.target.closest&&ev.target.closest("#dq3Pop"),inCtx=ev.target.closest&&ev.target.closest("#dq3Ctx"),inHid=ev.target.closest&&ev.target.closest("#dq3Hid");
+if(/^dq3-(vid|pok|skr|esh)$/.test(a)&&t.closest(".dq3-row")){ev.preventDefault();ev.stopImmediatePropagation();const k=a.slice(4);if(S.dq3pop===k)dq3PopClose();else dq3PopOpen(k);return;}
+if(a==="dq3-vm"||a==="dq3-hid"||a==="dq3-fac"){ev.preventDefault();ev.stopImmediatePropagation();dq3SetView(a,t.dataset.v);return;}
+if(a==="dq3-hl"){ev.preventDefault();ev.stopImmediatePropagation();S.dq3hl=!S.dq3hl;dq3HidSync();return;}
+if(a==="dq3-unh"){ev.preventDefault();ev.stopImmediatePropagation();const st=dq3St();if(st.hidden){delete st.hidden[t.dataset.code];if(typeof asm!=="undefined"&&asm&&asm.st===st)st.apply();if(typeof syncShowAll==="function")syncShowAll();}return;}
+if(a==="dq3-oblk"){ev.preventDefault();ev.stopImmediatePropagation();dq3CtxClose();dq3OnlyBlock(t.dataset.code);return;}
+if(inCtx&&t){setTimeout(dq3CtxClose,0);return;}
+if(inPop&&t){if(/^(ar-home|asm-center|dq-shot|real-photo)$/.test(a))setTimeout(dq3PopClose,0);else setTimeout(()=>{try{dq3Sync();dq3Save();}catch(_){}},0);return;}
+if(inHid&&a==="asm-showall"){S.dq3hl=false;return;}
+if(S.dq3pop&&!inPop&&!(ev.target.closest&&ev.target.closest(".dq3-row")))dq3PopClose();},true);
+function dq3SetView(a,v){if(typeof asm==="undefined"||!asm||!asm.st)return;const st=asm.st;
+if(a==="dq3-vm"){st.wire=v!=="solid";st.lines=v==="lines";st.apply();}
+else if(a==="dq3-hid"){st.hid=/^(solid|dash|hide)$/.test(v)?v:"dash";st.apply();}
+else if(a==="dq3-fac"){const an=asm.anims&&asm.anims.n;
+if(v==="open"&&!an){toast("В этом заказе нет анимации дверей — выгрузите заказ из Базиса заново");return;}
+if(st.openMode&&v!=="open"){st.openMode=false;if(asm.anims)asm.anims.all(false);}
+st.hideFacades=v==="off";
+if(v==="open"&&!st.openMode){st.openMode=true;st.hideMode=false;st.blockMode=false;asm.anims.all(true);toast("Открыто. Нажмите на дверь или ящик — закроется, ещё раз — откроется");}
+st.apply();if(typeof dqSync==="function")dqSync();}
+if(asm.loop)asm.loop.poke(300);if(asm.relabel)asm.relabel();dq3Save();dq3Sync();}
+window.addEventListener("resize",()=>{try{dq3PopPlace();dq3CtxClose();}catch(_){}});
+window.addEventListener("keydown",e=>{if(e.key!=="Escape"||e.defaultPrevented)return;if(!(document.getElementById("dq3Ctx")||S.dq3pop||S.dq3hl))return;e.preventDefault();e.stopImmediatePropagation();dq3CtxClose();dq3PopClose();if(S.dq3hl){S.dq3hl=false;dq3HidSync();}},true);
+try{window.vtx3d={items:dq3Items,sheet:dq3SheetItems,open:dq3Open,close:dq3Close,pop:k=>{if(S.dq3pop!==k)dq3PopOpen(k);return document.getElementById("dq3Pop");},popClose:dq3PopClose,ctx:()=>document.getElementById("dq3Ctx"),ctxOpen:dq3CtxOpen,hid:()=>document.getElementById("dq3Hid"),vm:()=>dq3VM(dq3St()),setView:dq3SetView};}catch(_){}
 const DQ3_TX={busy:false,done:{}};
 function dq3TexOn(oid){return!!oid;}
 function w3CatFind(m){const D=S.cat&&S.cat.data;if(!D||typeof catFind!=="function")return null;
@@ -51236,7 +51418,7 @@ document.body.appendChild(m);
 });
 })();
 (function(){
-const BUILD="d6c56cfbcc";/*cehqr-build*/
+const BUILD="706d9a3be2";/*cehqr-build*/
 try{const u=new URL(location.href);if(u.searchParams.has("v")){u.searchParams.delete("v");history.replaceState(history.state,"",u.pathname+u.search+u.hash);}}catch(_){}
 window.__w24VerWait=0;
 if(/^__/.test(BUILD))return;
@@ -51311,7 +51493,7 @@ navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.type===
 <script>
 (function(){
 if(window.__w24obnov)return;window.__w24obnov=1;
-const BUILD="d6c56cfbcc";/*cehqr-build*/
+const BUILD="706d9a3be2";/*cehqr-build*/
 const SEEN="w24-upd-seen",CACHE="w24-upd-cache";
 const ls={get(k){try{return localStorage.getItem(k);}catch(_){return null;}},set(k,v){try{localStorage.setItem(k,v);}catch(_){}}};
 const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
