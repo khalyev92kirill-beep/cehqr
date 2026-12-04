@@ -8683,8 +8683,11 @@ if(setSum){const wt=!!(j.bw&&j.bw.wt),brS=j.br!=null?j.br:c.br,o=shpById(sm.deal
 function smTrialHtml(){const sm=S.shop.sm;if(!sm||sm.status!=="trial"||S.shop.smClient)return"";
 return`<div class="sm-trial" role="status"><span><b>Пробная смета</b> — не в сделках и не в «Разборе договоров», сообщений не будет. Можно учиться и пробовать.</span><button type="button" class="btn sm" data-act="sm-real">✓ Сделать настоящей</button></div>`;}
 function smBrInfo(c){let P=null;try{P=window.__cena&&window.__cena.money?window.__cena.money(c):null;}catch(_){P=null;}
-const sd=S.shop.sm&&S.shop.sm.data,nm=!!(sd&&sd.noMont),on=(+c.br||0)>0,brP=P&&P.brP?P.brP:(nm?((typeof dueCfg==="function"&&dueCfg().nm)||13):21),pb=P&&isFinite(P.br)?Math.round(P.br):null;
-return{on,nm,brP,br:on?Math.round(c.br):pb,wt:!!(c.BW&&c.BW.hasW)};}
+const sd=S.shop.sm&&S.shop.sm.data,nm=!!(sd&&sd.noMont),on=(+c.br||0)>0,brP=P&&P.brP!=null?P.brP:(nm?((typeof dueCfg==="function"&&dueCfg().nm)||13):21),pb=P&&isFinite(P.br)?Math.round(P.br):null;
+return{on,nm,brP,br:on?smBrCut(c,nm):pb,wt:!!(c.BW&&c.BW.hasW)};}
+function smBrCut(c,nm){const br=Math.round(+c.br||0);try{const sm=S.shop.sm,o=sm&&sm.data&&sm.deal&&typeof shpById==="function"?shpById(sm.deal):null;if(!(o&&o.dlv)||!c.qk||!c.BW||!Array.isArray(c.BW.L))return br;
+let A=0,D=0;c.BW.L.forEach(x=>{if(!x||!x.own||!(+x.q>0)||(nm&&x.mont))return;const v=(+x.q||0)*(+x.r||0);A+=v;if(x.dlvW)D+=v;});A=Math.round(A);D=Math.round(D);
+return D>0?A-Math.min(A,D):br;}catch(_){return br;}}
 function smBrPctTxt(c){const B=smBrInfo(c);return"ЗП бригаде: "+B.brP+" % от базы"+(B.nm?" (без монтажа)":"")+(B.br!=null?" — "+shpRub(B.br):" (проценты фирмы не загрузились — посчитает зарплата)");}
 function smBrTxt(c){const B=smBrInfo(c);if(B.on)return"ЗП бригаде "+(c.qk?"по работам":"по ставкам")+" — "+shpRub(B.br);
 if(B.wt)return"ЗП бригаде не пересчитается — в смете работа «ждёт проверки» (останется прежняя; если её не было — "+B.brP+" % от базы"+(B.br!=null?" — "+shpRub(B.br):"")+")";
@@ -9087,9 +9090,10 @@ tm=setTimeout(()=>{stop();S.shop.smClient=false;try{localStorage.removeItem("ceh
 function smRowIt(id){return(S.shop.smList||[]).find(x=>x.id===id)||null;}
 function smRowName(it){return it.client||it.kind||"Без имени";}
 function smRowBlock(it){const dir=window.__smRowDir!=null?!!window.__smRowDir:typeof dirIs==="function"&&dirIs(),o=it.deal?shpById(it.deal):null;
+if(it.deal&&!dir&&!(S.shop&&(S.shop.tech||S.shop.role==="office")))return"Смету со сделкой удаляет дизайнер, технолог или директор";
 return it.deal&&it.status!=="trial"&&o&&+o.sum>0&&!dir?"Связана со сделкой № "+(o.num||"")+" с суммой — удаляет только директор":"";}
 const smRowPick=it=>!!it&&it.status==="trial"&&!it.deal;
-window.__smRow={byId:id=>shpById(id),menu:id=>smRowMenu(id)};
+window.__smRow={byId:id=>shpById(id),menu:id=>smRowMenu(id),shop:()=>S.shop,toDeal:()=>smToDeal(),brTxt:c=>smBrTxt(c)};
 async function smRowDel(ids){ids=ids.filter(id=>smRowIt(id));if(!ids.length)return;
 const one=ids.length===1?smRowIt(ids[0]):null,o=one&&one.deal?shpById(one.deal):null;
 const q=one?`Удалить смету «${smRowName(one)}»? Можно вернуть 30 дней в «Удалённые».${o?" Сделка № "+(o.num||"")+" останется.":""}`:`Удалить пробные сметы: ${ids.length}? Можно вернуть 30 дней в «Удалённые».`;
@@ -20818,7 +20822,7 @@ if(a==="mo"){q.mo=Object.assign({m:"pct",p:qkSet().mp,s:0},q.mo||{},{m:t.dataset
 if(a==="top"){const el=document.getElementById("qkSum");if(el)el.scrollIntoView({behavior:"smooth",block:"center"});return;}},true);
 const _qkDeal=smToDeal;smToDeal=async function(){const sm=S.shop.sm;if(!sm||!sm.data||!sm.data.qk)return _qkDeal.apply(this,arguments);const c=smCalc(sm.data);
 if(!sm.client){toast("Впишите клиента");return;}
-if(!(await appConfirm("Клиент согласен? Создать сделку «"+sm.client+"» на "+shpRub(c.total)+"? Материал + расходы "+shpRub(c.M)+" — от него посчитаются проценты.","Создать сделку",false)))return;
+if(!(await appConfirm("Клиент согласен? Создать сделку «"+sm.client+"» на "+shpRub(c.total)+"? Материал + расходы "+shpRub(c.M)+" — от него посчитаются проценты."+(typeof smBrPctTxt==="function"?" "+smBrPctTxt(Object.assign({},c,{br:0}))+".":""),"Создать сделку",false)))return;
 const o={client:sm.client,phone:sm.phone||"",kind:sm.kind||"",stage:"dogovor",owner:shpWho(),designer:S.shop.role==="office"?shpWho():"",sum:c.total,matx:c.M+(c.giftC||0),v3:1};
 const j=await shpPost({action:"shopSave",order:o});if(!j)return;sm.deal=j.id;sm.status="deal";await smSave(false,true);
 toast("Сделка № "+j.num+" создана");await shpLoad(true);if(!shpById(j.id))S.shop.orders.push(Object.assign({},o,{id:j.id,num:j.num}));shpRenderKeep();};
@@ -21434,7 +21438,7 @@ window.qkWrPick=qkWrPick;
 function qkBwRowHtml(x,q){const SRC=typeof wrSrcName==="function"?{a:wrSrcName("a"),r:wrSrcName("r")}:{a:"Азуми",r:"Ремстрой"};
 return`<div class="qk-r qk-r2${x.off?" qk-off":""}"><span class="qk-tl">${esc(x.n)}<small>${x.wait?"ждёт проверки директора — мастеру пока 0":x.own?N(x.r)+" ₽ мастеру за "+esc(x.u):esc(SRC[x.src]||"услуга")+": закупка "+N(x.r)+" ₽ за "+esc(x.u)}${x.au?" · само":""}${x.off?(x.dlvW?" · везёт водитель — бригаде не идёт":" · монтаж — не идёт"):x.dlvW?" · если в сделке выберут водителя — бригаде не идёт":""}</small></span>${inp("bw."+x.id,x.au?"":(q.bw[x.id]==null?"":q.bw[x.id]),"n",x.au?F(x.q):"0","qk-q","Сколько: "+x.n)}<span class="qk-u">${esc(x.u)}</span><b class="qk-s">${x.sum?N(x.sum):"—"}</b>${x.canAu?`<span class="qk-x" style="visibility:hidden" aria-hidden="true">×</span>`:`<button type="button" class="qk-x" data-qbw="del" data-c="${esc(x.id)}" aria-label="Убрать работу">×</button>`}</div>`;}
 function qkBrM(c){let P=null;try{P=window.__cena&&window.__cena.money?window.__cena.money(c):null;}catch(_){P=null;}const sd=S.shop&&S.shop.sm&&S.shop.sm.data,nm=!!(sd&&sd.noMont);
-const brP=P&&P.brP?P.brP:(nm?((typeof dueCfg==="function"&&dueCfg().nm)||13):21),pc=P&&isFinite(P.base)?Math.round(P.base*brP/100):null;
+const brP=P&&P.brP!=null?P.brP:(nm?((typeof dueCfg==="function"&&dueCfg().nm)||13):21),pc=P&&isFinite(P.base)?Math.round(P.base*brP/100):null;
 return{brP,nm,pc,br:P&&isFinite(P.br)?Math.round(P.br):(c.BW&&c.BW.on?c.BW.sum:pc)};}
 function qkBwFootHtml(c){const B=c.BW;if(!B)return"";const R=qkBrM(c),pcT=R.brP+" %"+(R.nm?" (без монтажа)":""),rub=v=>v!=null?N(v)+" ₽":"—";
 if(B.hid)return`<div class="qk-bwf">${B.on?`<div><span>Бригаде по работам</span><b>${N(B.sum)} ₽</b></div>`:`<div><span>Бригаде сейчас — ${pcT} от базы</span><b>${rub(R.br)}</b></div>`}${B.zak?`<div><span>Услуги поставщиков (${esc(typeof wrSrcBoth==="function"?wrSrcBoth():"Азуми / Ремстрой")}) — закупка, входит в «М»</span><b>${N(B.zak)} ₽</b></div>`:""}</div>`;
@@ -23750,7 +23754,8 @@ function skPartsHtml(c,des){if(!c.qk||!(c.total>0))return"";const L=[],cat={};(c
 const CN={ldsp:"ЛДСП",edge:"Кромка",front:"Фасады",furn:"Фурнитура",other:"Столешница и прочее"};Object.keys(CN).forEach(k=>{if(cat[k])L.push([CN[k]+(k==="edge"&&c.em?" ("+N(c.em)+" м)":k==="ldsp"&&c.sh?" ("+N(c.sh)+" л.)":""),cat[k]]);});
 Object.keys(cat).filter(k=>!CN[k]).forEach(k=>L.push(["Из шкафов и дверей",cat[k]]));if(c.matP>0)L.push(["Профиль, стекло, петли дверей",c.matP]);if(c.gW>0)L.push(["Распил и кромление",c.gW]);if(c.wZ>0)L.push(["Услуги поставщиков ("+(typeof wrSrcBoth==="function"?wrSrcBoth():"Азуми / Ремстрой")+") — закупка",c.wZ]);if(c.exS>0)L.push(["Расходы (доставка, крепёж, общие)",c.exS]);
 const sd=S.shop.sm&&S.shop.sm.data,nm=!!(sd&&sd.noMont),Mb=c.M+(c.giftC||0),BB=skBase(Mb,c.total,c.fzP,c.fz),base=BB.base,lf=skLowF(Mb/Math.max(1,c.total-(c.fzP||0))),
-brP=nm?((typeof dueCfg==="function"&&dueCfg().nm)||13):21,bwOn=c.br>0,br=bwOn?Math.round(c.br):Math.round(base*brP/100),RW=(SK.data&&SK.data.rows)||null,OFR=RW?RW.filter(r=>!/дизайнер заказа/i.test(r.to||"")&&!/бригад/i.test(r.name+" "+(r.to||""))).map(r=>({name:r.name,to:r.to,pct:Math.round(r.pct*lf*100)/100,amt:Math.round((r.from==="договор"?c.total:base)*(Math.round(r.pct*lf*100)/100)/100)})):null,
+RW=(SK.data&&SK.data.rows)||null,isBr=r=>/^(мастер заказа|бригада)$/.test(String(r.to||"").trim().toLowerCase())&&+r.pct>0,BRR=RW&&!nm?RW.filter(isBr):null,
+brP=nm?((typeof dueCfg==="function"&&dueCfg().nm)||13):BRR?Math.round(BRR.reduce((a,r)=>a+(+r.pct||0),0)*100)/100:21,bwOn=c.br>0,br=bwOn?Math.round(c.br):BRR?BRR.reduce((a,r)=>a+Math.round((r.from==="договор"?c.total:base)*(+r.pct||0)/100),0):Math.round(base*brP/100),OFR=RW?RW.filter(r=>!/дизайнер заказа/i.test(r.to||"")&&!/бригад/i.test(r.name+" "+(r.to||""))&&!isBr(r)).map(r=>({name:r.name,to:r.to,pct:Math.round(r.pct*lf*100)/100,amt:Math.round((r.from==="договор"?c.total:base)*(Math.round(r.pct*lf*100)/100)/100)})):null,
 of=OFR?OFR.reduce((a,r)=>a+r.amt,0):Math.round(base*0.16),firm=Math.round(c.total-c.M-(c.fz||0)-br-of-des-(c.giftC||0));
 return`<p class="sk-sub" style="margin-top:12px">Из чего цена</p><ul class="sk-pt">${L.map(([n,v])=>`<li><span>${esc(n)}</span><b>${N(v)}</b></li>`).join("")}
     <li class="sk-pm"><span>Материал + расходы (М)</span><b>${N(c.M)}</b></li>
@@ -25209,7 +25214,7 @@ document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest
 (function(){const st=document.createElement("style");st.textContent=`.cpd-ov .cpd-r{fill:#DCEBFF;stroke:#0A84FF;stroke-width:2.5;filter:drop-shadow(0 6px 10px rgba(0,0,0,.35))}.cpd-ov[data-st="bad"] .cpd-r{fill:#FFE3E0;stroke:#FF453A}.cpd-ov[data-st="move"] .cpd-r{fill:#E3F8E9;stroke:#30D158}.cpd-ov .cpd-t{fill:#000;font-weight:700;font-family:system-ui,sans-serif}
 html.cpd-on,html.cpd-on body{overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none}.cpd-note{margin:4px 0}`;document.head.appendChild(st);})();
 const CHK_ON=false;
-const CHK_BUILD="86f8f6cee3";
+const CHK_BUILD="62cd27975c";
 const CHK_LS="cehqr-chk-sent";
 const CHK={done:{},last:null,run:false};
 function chkSent(){try{return JSON.parse(localStorage.getItem(CHK_LS)||"{}")||{};}catch(_){return{};}}
@@ -28975,10 +28980,10 @@ m.show=(!t.hide||m.cnt>0)&&!(t.id==="other"&&m.cnt===0)&&!(t.id==="nr"&&m.cnt===
 {const off=plBwOff(c);L.forEach(t=>{const m=T[t.id];m.bwOff=off;m.auOnly=m.works.filter(w=>w.q>0).every(w=>w.au);});}
 return{E,cfg,L,T};}
 const plMoney=c=>{try{return window.__cena&&window.__cena.money?window.__cena.money(c):null;}catch(_){return null;}};
-function plBrP(c,P){if(P&&P.brP)return P.brP;const sd=S.shop&&S.shop.sm&&S.shop.sm.data;return sd&&sd.noMont?((typeof dueCfg==="function"&&dueCfg().nm)||13):21;}
-function plBwOff(c){return c&&c.BW&&!c.BW.on?plBrP(c,plMoney(c)):0;}
-const plBrLbl=m=>m.bwOff?(m.auOnly?"работы «само» ":"работы ")+pN(m.br)+" · в ЗП не идут, бригаде "+m.bwOff+" %":"бригаде "+pN(m.br);
-const plBrShort=m=>m.bwOff?(m.auOnly?"работы «само» ":"работы ")+pN(m.br):"бригаде "+pN(m.br);
+function plBrP(c,P){if(P&&P.brP!=null)return P.brP;const sd=S.shop&&S.shop.sm&&S.shop.sm.data;return sd&&sd.noMont?((typeof dueCfg==="function"&&dueCfg().nm)||13):21;}
+function plBwOff(c){return c&&c.BW&&!c.BW.on?plBrP(c,plMoney(c)):null;}
+const plBrLbl=m=>m.bwOff!=null?(m.auOnly?"работы «само» ":"работы ")+pN(m.br)+" · в ЗП не идут, бригаде "+m.bwOff+" %":"бригаде "+pN(m.br);
+const plBrShort=m=>m.bwOff!=null?(m.auOnly?"работы «само» ":"работы ")+pN(m.br):"бригаде "+pN(m.br);
 function plSub(m){if(m.cnt===0)return m.st==="red"?"пусто"+(m.warn.length?" — нужны "+[...new Set(m.warn.map(w=>PL_WHAT[w.k]||w.t))].join(", "):""):"нет";
 const p=[];if(m.sum>0||!m.works.length)p.push(m.cnt+" поз. · "+pN(m.sum));else p.push(m.cnt+" поз.");if(m.br>0)p.push(plBrLbl(m));return p.join(" · ");}
 function plTileStyle(t){return`--plc:${PL_COL[t.col]||PL_COL[0]}`;}
@@ -30039,9 +30044,12 @@ function cnDes(c,S0){const s=SK();if(!s||!s.des)return 0;return s.des(S0,c.mats+
 function cnPrem(c,S0){const KK=cnK(),Mg=c.mats+(c.giftC||0),ex=S0-Mg/KK.k;return ex>=1&&S0+(c.fzP||0)>=KK.min&&KK.bonus>0?Math.round(ex*KK.bonus/100):0;}
 function cnDesP(c){const s=SK(),D=s&&s.data?s.data():null,K2=s&&s.K?s.K():{},S0=c.total-(c.fzP||0),p0=(D&&D.dpct)||0,Mg=c.mats+(c.giftC||0);
 const p=S0>0&&Mg/S0>(+K2.kLow||0.40)+1e-9&&K2.dLow!=null?Math.min(p0,+K2.dLow):p0;return{p,from:D&&D.dfrom==="база"?"от базы":"от суммы договора"};}
+function cnBrRows(RW){return RW?RW.filter(r=>/^(мастер заказа|бригада)$/.test(String(r.to||"").trim().toLowerCase())&&+r.pct>0):null;}
 function cnMoney(c){const s=SK();if(!s||!s.base)return null;const Mg=c.M+(c.giftC||0),sd=S.shop.sm&&S.shop.sm.data,nm=!!(sd&&sd.noMont);
-const BB=s.base(Mg,c.total,c.fzP,c.fz),base=BB.base,kk=Mg/Math.max(1,c.total-(c.fzP||0)),lf=s.lowF?s.lowF(kk):1,brP=nm?((typeof dueCfg==="function"&&dueCfg().nm)||13):21,bwOn=c.br>0,br=bwOn?Math.round(c.br):Math.round(base*brP/100);
-const RW=cnRows(),OFR=RW?RW.filter(r=>!/дизайнер заказа/i.test(r.to||"")&&!/бригад/i.test(r.name+" "+(r.to||""))).map(r=>{const pc=Math.round(r.pct*lf*100)/100;return{name:r.name,to:r.to||"",pct:pc,amt:Math.round((r.from==="договор"?c.total:base)*pc/100)};}):[{name:"Офис",to:"",pct:16,amt:Math.round(base*0.16)}];
+const RW=cnRows(),BRR=nm?null:cnBrRows(RW);
+const BB=s.base(Mg,c.total,c.fzP,c.fz),base=BB.base,kk=Mg/Math.max(1,c.total-(c.fzP||0)),lf=s.lowF?s.lowF(kk):1,brP=nm?((typeof dueCfg==="function"&&dueCfg().nm)||13):BRR?Math.round(BRR.reduce((a,r)=>a+(+r.pct||0),0)*100)/100:21,bwOn=c.br>0;
+const br=bwOn?Math.round(c.br):BRR?BRR.reduce((a,r)=>a+Math.round((r.from==="договор"?c.total:base)*(+r.pct||0)/100),0):Math.round(base*brP/100);
+const OFR=RW?RW.filter(r=>!/дизайнер заказа/i.test(r.to||"")&&!/бригад/i.test(r.name+" "+(r.to||""))&&!(cnBrRows([r])||[]).length).map(r=>{const pc=Math.round(r.pct*lf*100)/100;return{name:r.name,to:r.to||"",pct:pc,amt:Math.round((r.from==="договор"?c.total:base)*pc/100)};}):[{name:"Офис",to:"",pct:16,amt:Math.round(base*0.16)}];
 const of=OFR.reduce((a,r)=>a+r.amt,0),des=cnDes(c,c.total-(c.fzP||0)),mat=Math.max(0,c.M-c.exS)+(c.fzC||0),firm=Math.round(c.total-c.M-(c.fzC||0)-br-of-des-(c.giftC||0));
 const prem=cnPrem(c,c.total-(c.fzP||0));
 return{base,br,of,des,prem,dp:cnDesP(c),OFR,mat,ex:c.exS,firm,bwOn,brP,cap:BB.cap,kb:BB.kb};}
@@ -31437,7 +31445,7 @@ return h;};
 function redrawSoft(){const sm=SM();if(sm&&S.view==="shop"&&S.shop.mode==="smeta"&&!document.querySelector(".modal:not(.smg-m)"))shpRenderKeep();}
 if(typeof smToDeal==="function"){const _sgDeal=smToDeal;smToDeal=async function(){const sm=SM();if(!sm||!sm.data||!sm.data.qk)return _sgDeal.apply(this,arguments);
 const c=smCalc(sm.data);if(!sm.client){toast("Впишите клиента");return;}
-if(!(await appConfirm("Клиент согласен? Создать сделку «"+sm.client+"» на "+shpRub(c.total)+" и записать в неё сумму и ЗП бригаде — так же, как «Записать сумму в сделку».","Создать сделку",false)))return;
+if(!(await appConfirm("Клиент согласен? Создать сделку «"+sm.client+"» на "+shpRub(c.total)+" и записать в неё сумму и ЗП бригаде — так же, как «Записать сумму в сделку»."+(typeof smBrTxt==="function"?" "+smBrTxt(c)+".":""),"Создать сделку",false)))return;
 const o={client:sm.client,phone:sm.phone||"",kind:sm.kind||"",stage:"dogovor",owner:shpWho(),designer:S.shop.role==="office"?shpWho():"",sum:c.total,matx:c.M+(c.giftC||0),v3:1};
 const j=await shpPost({action:"shopSave",order:o});if(!j)return;sm.deal=j.id;sm.status="deal";
 const ok=await smSave(true,true);
@@ -32908,7 +32916,7 @@ return"Технолог 3D · "+({orders:"заказы",order:"заказ",part:
 function otzDev(){const w=Math.round(Math.min(window.innerWidth,(screen&&screen.width)||9999)),ua=navigator.userAgent||"";
 const os=/iPhone|iPad/.test(ua)?"iPhone":/Android/.test(ua)?"Android":/Windows/.test(ua)?"Windows":/Mac OS/.test(ua)?"Mac":"";
 return(w<900?"телефон":"компьютер")+(os?" ("+os+")":"")+", ширина "+w+(window.matchMedia&&matchMedia("(display-mode: standalone)").matches?", как приложение":"");}
-function otzVer(){const b="86f8f6cee3";return/^__/.test(b)?"стенд":b;}
+function otzVer(){const b="62cd27975c";return/^__/.test(b)?"стенд":b;}
 function otzDet(){return{view:otzView(),role:otzRole(),ver:otzVer(),dev:otzDev()};}
 function otzCss(){if(OTZ.css&&Date.now()-OTZ.cssAt<120000)return OTZ.css;let css="";for(const sh of Array.from(document.styleSheets)){try{for(const r of Array.from(sh.cssRules||[]))css+=r.cssText+"\n";}catch(_){}}
 OTZ.css=css.replace(/:root\b/g,"html").replace(/@font-face\s*\{[^}]*\}/g,"");OTZ.cssAt=Date.now();return OTZ.css;}
@@ -52346,7 +52354,7 @@ document.body.appendChild(m);
 });
 })();
 (function(){
-const BUILD="86f8f6cee3";/*cehqr-build*/
+const BUILD="62cd27975c";/*cehqr-build*/
 try{const u=new URL(location.href);if(u.searchParams.has("v")){u.searchParams.delete("v");history.replaceState(history.state,"",u.pathname+u.search+u.hash);}}catch(_){}
 window.__w24VerWait=0;
 if(/^__/.test(BUILD))return;
@@ -52444,7 +52452,7 @@ navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.type===
 <script>
 (function(){
 if(window.__w24obnov)return;window.__w24obnov=1;
-const BUILD="86f8f6cee3";/*cehqr-build*/
+const BUILD="62cd27975c";/*cehqr-build*/
 const SEEN="w24-upd-seen",CACHE="w24-upd-cache";
 const ls={get(k){try{return localStorage.getItem(k);}catch(_){return null;}},set(k,v){try{localStorage.setItem(k,v);}catch(_){}}};
 const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
