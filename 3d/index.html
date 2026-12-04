@@ -2932,7 +2932,7 @@ const ex=[b[3]-b[0],b[4]-b[1],b[5]-b[2]].map(v=>Math.round(v)),sz=ex.slice().sor
 if(grp.length<3||sz[1]<100)return;
 const H=ex[1]>=Math.max(ex[0],ex[2])*0.5?ex[1]:sz[0],W=H===ex[1]?Math.max(ex[0],ex[2]):sz[1];
 const gl=parts.find(p=>/стекл|зеркал/i.test(String(p.material||"")+" "+p.name)&&p.box&&p.box[0]>=b[0]-3&&p.box[3]<=b[3]+3&&p.box[1]>=b[1]-3&&p.box[4]<=b[4]+3&&p.box[2]>=b[2]-10&&p.box[5]<=b[5]+10);
-frames.push({H,W,prof:String(grp[0].n||"").replace(/,.*$/,"").trim(),glass:gl?{H:Math.max(gl.L,gl.W),W:Math.min(gl.L,gl.W),p:gl}:null,src:"Базис"});});
+frames.push({H,W,prof:String(grp[0].n||"").replace(/,.*$/,"").trim(),pcolM:(String(grp[0].n||"").split(",")[1]||"").trim(),b,wx:H===ex[1]?(ex[0]>=ex[2]?0:2):0,glass:gl?{H:Math.max(gl.L,gl.W),W:Math.min(gl.L,gl.W),p:gl}:null,src:"Базис"});});
 frameManual().forEach(m=>{for(let i=0;i<(m.q||1);i++)frames.push({H:+m.H,W:+m.W,prof:FRAME.name,glass:null,src:"вручную"});});
 frames.forEach(f=>{if(!f.glass)f.glass={H:f.H-FRAME.glassDed,W:f.W-FRAME.glassDed,p:null};});
 const inFrames=new Set(frames.map(f=>f.glass.p).filter(Boolean));
@@ -18676,9 +18676,17 @@ if(S.prf.open)prfPaint();}
 function prfProf(id){if(id==="mz")return PRF_MZ;return S.prf.draft[id]||S.prf.items.find(x=>x.id===id)||null;}
 function prfRows(){if(S.prf.oid)return frameManual();const L=prfLs(PRF_FREE);return Array.isArray(L)?L:[];}
 function prfRowsSave(L){if(S.prf.oid)frameManualSave(L);else prfLs(PRF_FREE,L);}
+function prfHingesOf(f){const b=f&&f.b;if(!b||typeof curFasteners!=="function")return{hs:"",hp:""};
+let L=[];try{L=curFasteners().filter(x=>x&&x.b&&/петл/i.test(String(x.n||"")+" "+String(x.g||"")));}catch(_){return{hs:"",hp:""};}
+const w=f.wx===2?2:0,d=w===2?0:2,c=x=>[0,1,2].map(k=>(x.b[k]+x.b[k+3])/2);
+L=L.map(c).filter(p=>p[1]>=b[1]-5&&p[1]<=b[4]+5&&p[w]>=b[w]-60&&p[w]<=b[w+3]+60&&p[d]>=b[d]-90&&p[d]<=b[d+3]+90);
+if(!L.length)return{hs:"",hp:""};
+const lo=L.filter(p=>Math.abs(p[w]-b[w])<=Math.abs(p[w]-b[w+3])).length,side=lo*2>=L.length?(w===2?"R":"L"):(w===2?"L":"R");
+const ys=[...new Set(L.map(p=>Math.round(p[1]-b[1])))].filter(v=>v>0&&v<f.H).sort((a,c)=>a-c);
+return{hs:side,hp:ys.join(", ")};}
 function prfFrames(pr){let basis=[],loose=[];
 if(S.prf.oid&&S.current&&S.current.orderId===S.prf.oid){try{const d=frameData();basis=d.frames.filter(f=>f.src==="Базис");loose=d.loose;}catch(_){}}
-const frames=[];basis.forEach(f=>frames.push({H:f.H,W:f.W,src:"Базис",gp:pr.id==="mz"&&f.glass&&f.glass.p?f.glass:null}));
+const frames=[];basis.forEach(f=>{const hg=prfHingesOf(f);frames.push({H:f.H,W:f.W,src:"Базис",prof:f.prof||"",pcol:f.pcolM||"",hs:hg.hs,hp:hg.hp,gp:pr.id==="mz"&&f.glass&&f.glass.p?f.glass:null});});
 prfRows().forEach(m=>{const H=prfNum(m.H),W=prfNum(m.W),q=Math.max(0,Math.round(prfNum(m.q)));if(H>0&&W>0)for(let i=0;i<q;i++)frames.push({H,W,src:"вручную",gcol:m.gcol||"прозрачное",pcol:m.pcol||"",hs:m.hs||"",hp:m.hp||""});});
 frames.forEach(f=>{f.glass=f.gp?{H:f.gp.H,W:f.gp.W,p:f.gp.p}:{H:f.H-pr.dH,W:f.W-pr.dW,p:null};});
 return{frames,loose};}
@@ -18698,12 +18706,19 @@ return`<svg viewBox="0 0 ${VW} ${H}" style="width:100%;height:auto;display:block
 function prfCalc(pr){const{frames,loose}=prfFrames(pr),pieces=prfPieces(pr,frames),bars=prfBars(pr,pieces);
 const metres=pieces.reduce((a,p)=>a+p.len,0)/1000,seal=frames.reduce((a,f)=>a+2*(f.glass.H+f.glass.W),0)/1000*(1+(+pr.seal||0)/100);
 const panes=frames.map(f=>({L:f.glass.H,W:f.glass.W,frame:true,mat:f.glass.p?f.glass.p.material:""})).concat(loose.map(p=>({L:p.L,W:p.W,mat:p.material})));
-const grp=new Map();frames.forEach(f=>{const k=f.H+"×"+f.W+"|"+f.src;const g=grp.get(k)||{f,n:0};g.n++;grp.set(k,g);});
-return{frames,loose,pieces,bars,metres,seal,panes,grp:[...grp.values()]};}
+const grp=new Map();frames.forEach(f=>{const k=f.H+"×"+f.W+"|"+f.src+"|"+(f.prof||"");const g=grp.get(k)||{f,n:0};g.n++;grp.set(k,g);});
+const art=new Map();pieces.forEach(p=>{const f=frames[p.i],n=(f&&f.prof)||pr.name||"Профиль";art.set(n,(art.get(n)||0)+p.len/1000);});
+const arts=[...art.entries()].map(([n,m])=>({n,m,m5:m*(1+PRF_RES/100)}));
+const gk=new Map();panes.forEach(p=>{const k=glassKind(p),a=p.L*p.W/1e6,g=gk.get(k)||{kind:k,n:0,a:0};g.n++;g.a+=a;gk.set(k,g);});
+return{frames,loose,pieces,bars,metres,seal,panes,grp:[...grp.values()],arts,gkinds:[...gk.values()]};}
+const PRF_RES=5;
+const prfM=v=>v.toFixed(2).replace(".",",");
+function prfTotalHtml(c){if(!c.arts.length&&!c.gkinds.length)return"";
+return`<h3>Итог по заказу — заказать у поставщика</h3><div class="prf-tw"><table class="spec-t prf-tot"><thead><tr><th>Что</th><th>Нужно</th><th>С запасом</th></tr></thead><tbody>${c.arts.map(a=>`<tr><td>${/^профил/i.test(a.n)?"":"Профиль "}${esc(a.n)}</td><td class="mono">${prfM(a.m)} м</td><td class="mono"><b>${prfM(a.m5)} м</b> <span class="muted">+${PRF_RES}% на рез</span></td></tr>`).join("")}${c.gkinds.map(g=>`<tr><td>${esc(g.kind)}</td><td class="mono">${g.n} шт</td><td class="mono"><b>${prfM(g.a)} м²</b></td></tr>`).join("")}</tbody></table></div>`;}
 function prfOutFrame(pr){const c=prfCalc(pr),cw=pr.cut===90?2*(+pr.pw||0):0;let h="";
 if(!c.frames.length&&!c.panes.length)return`<p class="note prf-empty">Впишите размеры фасадов выше — здесь появятся профиль, раскрой хлыстов и стекло на заказ.</p>`;
 if(c.frames.length){
-h+=`<h3>Фасады и профиль</h3><div class="prf-tw"><table class="spec-t"><thead><tr><th>Фасад В×Ш</th><th>шт</th><th>Профиль</th><th>Стекло</th></tr></thead><tbody>${c.grp.map(({f,n})=>`<tr><td class="mono">${prfF(f.H)}×${prfF(f.W)}${f.src==="Базис"?` <span class="prf-src">Базис</span>`:""}</td><td>${n}</td><td class="mono">${prfF(f.H)}×${2*n} + ${prfF(f.W-cw)}×${2*n}</td><td class="mono">${prfF(f.glass.H)}×${prfF(f.glass.W)}</td></tr>`).join("")}</tbody></table></div>
+h+=`<h3>Фасады и профиль</h3><div class="prf-tw"><table class="spec-t"><thead><tr><th>Фасад В×Ш</th><th>шт</th><th>Профиль</th><th>Стекло</th></tr></thead><tbody>${c.grp.map(({f,n})=>`<tr><td class="mono">${prfF(f.H)}×${prfF(f.W)}${f.src==="Базис"?` <span class="prf-src">Базис</span>`:""}${f.prof?`<div class="prf-pn">${esc(f.prof)}${f.pcol?", "+esc(f.pcol):""}</div>`:""}</td><td>${n}</td><td class="mono">${prfF(f.H)}×${2*n} + ${prfF(f.W-cw)}×${2*n}</td><td class="mono">${prfF(f.glass.H)}×${prfF(f.glass.W)}</td></tr>`).join("")}</tbody></table></div>
       <p class="facts-line"><b>Профиль:</b> ${c.metres.toFixed(2).replace(".",",")} м → <b>${c.bars.length} ${opPl(c.bars.length,"хлыст","хлыста","хлыстов")}</b> по ${prfF(pr.bar/1000)} м · <b>Уголков:</b> ${c.frames.length*4} · <b>Уплотнитель:</b> ${c.seal.toFixed(1).replace(".",",")} м</p>`;
 if(typeof frDoorsHtml==="function")h+=frDoorsHtml(c.frames);
 if(c.bars.some(b=>b.over))h+=`<div class="banner warn">Есть деталь длиннее хлыста ${prfF(pr.bar)} мм — проверьте размеры.</div>`;
@@ -18711,6 +18726,7 @@ h+=`<h3>Раскрой хлыстов</h3>${c.bars.map((b,i)=>`<div class="cut-s
 if(c.panes.length){const gl=[...glassOrder(c.panes).values()],tot=gl.reduce((a,g)=>a+g.a,0);
 h+=`<h3>Стекло и зеркало — заказ</h3><div class="prf-tw"><table class="spec-t"><thead><tr><th>Что</th><th>Размер В×Ш</th><th>шт</th><th>м²</th></tr></thead><tbody>${gl.map(g=>`<tr><td>${esc(g.kind)}</td><td class="mono">${g.k}</td><td>${g.n}</td><td class="mono">${g.a.toFixed(2).replace(".",",")}</td></tr>`).join("")}</tbody></table></div>
       <p class="facts-line"><b>Всего:</b> ${c.panes.length} шт · <b>${tot.toFixed(2).replace(".",",")} м²</b></p>`;}
+h+=prfTotalHtml(c);
 h+=`<div class="prf-act"><button type="button" class="btn" data-act="prf-copy">Скопировать для поставщика</button><button type="button" class="btn" data-act="prf-print">Печать / PDF</button></div>`;
 if(pr.id==="mz"&&c.frames.length&&typeof frameSteps==="function")h+=frameSteps(c.frames);
 return h;}
@@ -18720,6 +18736,7 @@ const m=new Map();c.pieces.forEach(p=>m.set(p.len,(m.get(p.len)||0)+1));[...m.en
 {const pc=[...new Set(c.frames.map(f=>f.pcol).filter(Boolean))];if(pc.length)L.push("Цвет профиля: "+pc.join(", "));}
 L.push(`Уголков: ${c.frames.length*4} шт`,`Уплотнитель: ${c.seal.toFixed(1).replace(".",",")} м`);}
 if(c.panes.length){const gl=[...glassOrder(c.panes).values()];L.push("Стекло:");gl.forEach(g=>L.push(`  ${g.kind}: ${g.k} мм — ${g.n} шт`));L.push(`Всего стекла: ${c.panes.length} шт, ${gl.reduce((a,g)=>a+g.a,0).toFixed(2).replace(".",",")} м²`);}
+if(c.arts.length||c.gkinds.length){L.push("Итог — заказать:");c.arts.forEach(a=>L.push(`  ${/^профил/i.test(a.n)?"":"Профиль "}${a.n}:${prfM(a.m5)} м (${prfM(a.m)} м + ${PRF_RES}% на рез)`));c.gkinds.forEach(g=>L.push(`  ${g.kind}: ${prfM(g.a)} м² (${g.n} шт)`));}
 void cw;return L.join("\n");}
 function prfTitleLine(){const o=S.prf.oid?S.orders[S.prf.oid]||{}:null;return o?`${o.name||"Заказ"} (№ ${S.prf.oid})`:"Профильные изделия — без заказа";}
 function prfRowsHtml(pr){const L=prfRows();let basis=[];
@@ -18862,7 +18879,9 @@ function prfSel(e){if(e.classList.contains("prf-in"))return`.prf-row[data-i="${e
 if(e.dataset.k)return`.prf-pin[data-k="${e.dataset.k}"]`;if(e.dataset.f)return`.kp-in[data-f="${e.dataset.f}"]`;return null;}
 function prfOut(){const o=document.getElementById("prfOut");if(o)o.innerHTML=prfOutFrame(prfCurProf());}
 function kpRefresh(){const k=S.prf.kupe,R=kpCalc(k),d=document.getElementById("kpDraw"),o=document.getElementById("kpOut");if(d)d.innerHTML=R.bad&&!R.doors.length?"":kpDraw(k,R);if(o)o.innerHTML=kpOut(k,R);kpSave();}
-function prfOpen(oid){const om=document.getElementById("opMore");if(om)om.remove();document.querySelectorAll(".dq-menu").forEach(m=>m.hidden=true);
+function prfOpen(oid){const om=document.getElementById("opMore");
+if(om&&om._v2h){om.remove();let done=0;const go=()=>{if(done)return;done=1;removeEventListener("popstate",go);setTimeout(()=>prfOpen(oid),0);};addEventListener("popstate",go);setTimeout(go,600);return;}
+if(om)om.remove();document.querySelectorAll(".dq-menu").forEach(m=>m.hidden=true);
 S.prf.oid=oid?String(oid).toUpperCase():"";S.prf.open=true;S.prf.tabTouched=false;S.prf.kTouched=false;S.prf.kSaved=null;S.prf.kupe=null;S.prf.kCur=0;S.prf.err=false;if(S.prf.oid&&S.prf.tab==="kupe")S.prf.tab="mz";
 if(S.prf.tab!=="mz"&&S.prf.tab!=="kupe"&&S.prf.tab!=="new"&&!S.prf.items.some(x=>x.id===S.prf.tab))S.prf.tab="mz";
 let w=document.getElementById("prfWin");if(!w){w=document.createElement("div");w.id="prfWin";w.className="prf-win";w.setAttribute("role","dialog");w.setAttribute("aria-label","Профильные изделия");w.innerHTML=`<div class="prf-in-w"></div>`;document.body.appendChild(w);}
@@ -18932,6 +18951,8 @@ if(typeof opOpen==="function"){const _prfOO=opOpen;opOpen=function(k){if(k==="fr
 try{window.prfApi={calc:kpCalc,norm:kpNorm,frame:prfCalc,open:prfOpen,close:prfClose,state:S.prf,cur:()=>S.current};}catch(_){}
 (function(){const st=document.createElement("style");st.textContent=`
 .prf-ico{flex:none;vertical-align:middle}
+.prf-pn{font:500 12px/1.3 var(--f-sans,inherit);color:var(--muted);margin-top:2px;white-space:normal}.prf-tot td:first-child{white-space:normal}
+#prfWin .cut-sheet>.csf-open{display:none!important}#prfWin .cut-sheet{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important;margin:0 0 10px}#prfWin .cut-sheet>.cut-h{display:block!important;font-size:13px;font-weight:600;color:var(--ink)!important;margin:0 0 4px}   /* 04.12: кнопка «во весь экран» листа раскроя (site_cutfs) не для хлыстов — закрывала полосу и прятала «Хлыст N · остаток» */
 .ord-head.prf-oh{flex-wrap:wrap;row-gap:8px;justify-content:flex-start}.ord-head.prf-oh h1{flex:1 1 auto;margin-right:auto}
 .prf-hb{display:inline-flex;align-items:center;gap:6px;min-height:44px;margin-left:6px}.prf-hb .prf-ico{width:20px;height:20px}
 @media (max-width:520px){.ord-head.prf-oh h1{flex-basis:100%}.ord-head.prf-oh .refr,.ord-head.prf-oh .dlo-tg,.prf-hb{min-height:44px}.prf-hb{order:3;flex:1 1 100%;margin-left:0;justify-content:center}}
@@ -24644,7 +24665,7 @@ document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest
 (function(){const st=document.createElement("style");st.textContent=`.cpd-ov .cpd-r{fill:#DCEBFF;stroke:#0A84FF;stroke-width:2.5;filter:drop-shadow(0 6px 10px rgba(0,0,0,.35))}.cpd-ov[data-st="bad"] .cpd-r{fill:#FFE3E0;stroke:#FF453A}.cpd-ov[data-st="move"] .cpd-r{fill:#E3F8E9;stroke:#30D158}.cpd-ov .cpd-t{fill:#000;font-weight:700;font-family:system-ui,sans-serif}
 html.cpd-on,html.cpd-on body{overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none}.cpd-note{margin:4px 0}`;document.head.appendChild(st);})();
 const CHK_ON=false;
-const CHK_BUILD="cdb7c2f1e0";
+const CHK_BUILD="2370713cec";
 const CHK_LS="cehqr-chk-sent";
 const CHK={done:{},last:null,run:false};
 function chkSent(){try{return JSON.parse(localStorage.getItem(CHK_LS)||"{}")||{};}catch(_){return{};}}
@@ -32337,7 +32358,7 @@ return"Технолог 3D · "+({orders:"заказы",order:"заказ",part:
 function otzDev(){const w=Math.round(Math.min(window.innerWidth,(screen&&screen.width)||9999)),ua=navigator.userAgent||"";
 const os=/iPhone|iPad/.test(ua)?"iPhone":/Android/.test(ua)?"Android":/Windows/.test(ua)?"Windows":/Mac OS/.test(ua)?"Mac":"";
 return(w<900?"телефон":"компьютер")+(os?" ("+os+")":"")+", ширина "+w+(window.matchMedia&&matchMedia("(display-mode: standalone)").matches?", как приложение":"");}
-function otzVer(){const b="cdb7c2f1e0";return/^__/.test(b)?"стенд":b;}
+function otzVer(){const b="2370713cec";return/^__/.test(b)?"стенд":b;}
 function otzDet(){return{view:otzView(),role:otzRole(),ver:otzVer(),dev:otzDev()};}
 function otzCss(){if(OTZ.css&&Date.now()-OTZ.cssAt<120000)return OTZ.css;let css="";for(const sh of Array.from(document.styleSheets)){try{for(const r of Array.from(sh.cssRules||[]))css+=r.cssText+"\n";}catch(_){}}
 OTZ.css=css.replace(/:root\b/g,"html").replace(/@font-face\s*\{[^}]*\}/g,"");OTZ.cssAt=Date.now();return OTZ.css;}
@@ -50501,7 +50522,7 @@ document.body.appendChild(m);
 });
 })();
 (function(){
-const BUILD="cdb7c2f1e0";/*cehqr-build*/
+const BUILD="2370713cec";/*cehqr-build*/
 try{const u=new URL(location.href);if(u.searchParams.has("v")){u.searchParams.delete("v");history.replaceState(history.state,"",u.pathname+u.search+u.hash);}}catch(_){}
 window.__w24VerWait=0;
 if(/^__/.test(BUILD))return;
@@ -50576,7 +50597,7 @@ navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.type===
 <script>
 (function(){
 if(window.__w24obnov)return;window.__w24obnov=1;
-const BUILD="cdb7c2f1e0";/*cehqr-build*/
+const BUILD="2370713cec";/*cehqr-build*/
 const SEEN="w24-upd-seen",CACHE="w24-upd-cache";
 const ls={get(k){try{return localStorage.getItem(k);}catch(_){return null;}},set(k,v){try{localStorage.setItem(k,v);}catch(_){}}};
 const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
