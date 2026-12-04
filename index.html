@@ -23415,7 +23415,7 @@ if(Array.isArray(raw.hw)&&raw.hw.length){fas.length=nFas0;let k=0;
 raw.hw.forEach(h=>{const n=String(h&&h.n||"").trim().slice(0,80);if(!n)return;const q=Math.min(5000,Math.max(1,Math.round(+h.q||1)));
 const nm=h.len>0?n+" ("+Math.round(h.len)+" мм всего)":n;for(let i=0;i<q&&k<20000;i++,k++)fas.push({n:nm});});}
 parts.forEach(p=>{delete p._N;delete p._X;delete p._Y;delete p._O;delete p._tag;delete p._path;});
-return{order:String(raw.name||raw.model||"Заказ из SketchUp"),parts,fasteners:fas,src:"sketchup",auto:true};
+return{order:String(raw.name||raw.model||"Заказ из SketchUp"),parts,fasteners:fas,src:"sketchup",auto:true,autoV:2};
 }
 function skAutoHoles(parts,fas){
 const tol=1.6,dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
@@ -23730,6 +23730,13 @@ function b3dDev(){const n=typeof navigator!=="undefined"&&navigator?navigator:{}
 function b3dNoFile(){const d=b3dDev();return d==="ios"?"Телефон не отдал файл (iCloud ещё не скачал его?). Откройте файл в «Файлах», дождитесь загрузки и выберите снова"
 :d==="and"?"Телефон не отдал файл. Откройте WhatsApp, нажмите на файл, чтобы он скачался, и выберите его снова":"Не получилось взять файл. Проверьте, что он скачан полностью, и выберите его снова";}
 const B3D_MAXMB=400;
+const B3D_AUTOV=2;
+function b3dReHoles(r){if(!r||!/^(b3d|sketchup)$/.test(String(r.source||""))||!Array.isArray(r.parts)||typeof skAutoHoles!=="function")return false;
+let n=0;for(const p of r.parts){for(const h of(p&&p.holes)||[]){if(!h||!h.auto)return false;n++;}}if(!n)return false;
+const old=r.parts.map(p=>p.holes),sig=L=>L.map(hs=>(hs||[]).map(h=>[h.face,h.d,h.depth,h.x,h.y].join(",")).sort().join(";")).join("|"),s0=sig(old);
+try{r.parts.forEach(p=>{p.holes=[];});b3dAutoHoles({parts:r.parts,fasteners:[]});}
+catch(e){console.warn("b3d reholes",e);r.parts.forEach((p,i)=>{p.holes=old[i];});return false;}
+const ch=sig(r.parts.map(p=>p.holes))!==s0;if(ch)try{Object.defineProperty(r.parts,"_reh",{value:1,enumerable:false});}catch(_){}return ch;}
 function b3dAutoHoles(o){
 if(typeof skAutoHoles!=="function"||o.parts.some(p=>p.holes&&p.holes.length))return;
 const cr=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],G=o._grp&&o._grp.length===o.parts.length?o._grp:null,sets=new Map(),fas=[];
@@ -23737,7 +23744,7 @@ o.parts.forEach((p,i)=>{if(!(Array.isArray(p.box)&&Array.isArray(p.frame)&&p.T>0
 sets.forEach(P=>{P.forEach(p=>{const f=p.frame;p._O=f.slice(0,3);p._X=f.slice(3,6);p._Y=f.slice(6,9);p._N=cr(p._X,p._Y);});
 try{skAutoHoles(P,fas);}catch(e){console.error(e);}
 P.forEach(p=>{delete p._O;delete p._X;delete p._Y;delete p._N;});});
-if(!(o.bfurn&&o.bfurn.length))o.fasteners=fas.concat(o.fasteners||[]);o.auto=true;}
+if(!(o.bfurn&&o.bfurn.length))o.fasteners=fas.concat(o.fasteners||[]);o.auto=true;o.autoV=B3D_AUTOV;}
 async function b3dFileOrder(f){
 const mb=Math.round((+f.size||0)/1048576),dev=b3dDev();
 if(f.size===0)throw new Error(b3dNoFile());
@@ -23775,7 +23782,7 @@ async function b3dUpload(f){
 const o=await b3dFileOrder(f),firm=window.APP_FIRM&&S.site&&S.site.stagesUrl;
 if(firm){
 if(!o._raw&&o.parts.length>3000)throw new Error(`В модели ${o.parts.length} деталей — приложение принимает до 3000. Разделите модель в Базисе на части и загрузите их по отдельности`);
-const raw=o._raw||{name:o.order,src:"b3d",su:"b3d",panels:o.parts,fasteners:o.fasteners};if(!o._raw&&o.bfurn)raw.bfurn=o.bfurn;if(!o._raw&&o.colors)raw.colors=o.colors;
+const raw=o._raw||{name:o.order,src:"b3d",su:"b3d",panels:o.parts,fasteners:o.fasteners};if(!o._raw&&o.bfurn)raw.bfurn=o.bfurn;if(!o._raw&&o.autoV)raw.autoV=o.autoV;if(!o._raw&&o.colors)raw.colors=o.colors;
 const nm=String(raw.name||raw.model||"Заказ").slice(0,80).trim()||"Заказ",have=new Set();Object.keys(S.orders||{}).forEach(id=>{if(/^SK\d/i.test(id)&&S.orders[id])have.add(String(S.orders[id].name||"").trim());});
 if(have.has(nm)){let nm2="";for(let k=2;k<500&&!nm2;k++){const c=nm.slice(0,74).trim()+" ("+k+")";if(!have.has(c))nm2=c;}
 const a=nm2?await b3dAskSame(nm,nm2):"upd";if(a==="no")throw new Error("Загрузка отменена — прежний заказ не тронут");
@@ -23809,7 +23816,7 @@ function b3sChk(){const s=b3sSig(b3sPin());if(B3S.p!==s){B3S.p=s;B3S.list=null;B
 const b3sSave=x=>b3dDbDo("readwrite",st=>st.put(x)).catch(()=>{});
 function b3sB64(u8){let s="";for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
 function b3sUnb64(s){s=String(s).replace(/-/g,"+").replace(/_/g,"/");s+="=".repeat((4-s.length%4)%4);return Uint8Array.from(atob(s),c=>c.charCodeAt(0));}
-const B3S_KEEP=["format","version","source","order","exportedAt","parts","fasteners","bfurn","auto","skipped","colors","textures","walls","anims","furnMesh"];
+const B3S_KEEP=["format","version","source","order","exportedAt","parts","fasteners","bfurn","auto","autoV","skipped","colors","textures","walls","anims","furnMesh"];
 function b3sClean(o){const c={};B3S_KEEP.forEach(k=>{if(o&&o[k]!==undefined)c[k]=o[k];});return c;}
 async function b3sEnc(txt){const raw=new Uint8Array(32),iv=new Uint8Array(12);crypto.getRandomValues(raw);crypto.getRandomValues(iv);
 const key=await crypto.subtle.importKey("raw",raw,"AES-GCM",false,["encrypt"]);const ct=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},key,new TextEncoder().encode(txt)));
@@ -23879,7 +23886,15 @@ b3dSay(`Готово: «${r.name}» — ${r.n} дет.${bi.models?` (модел�
 if(typeof goOrder==="function")goOrder(r.id);else if(typeof render==="function")render();return r;}
 finally{b3dPickAt=0;}}
 if(typeof window!=="undefined"&&typeof document!=="undefined"){
-if(typeof skToOrder==="function"){const _b3dSk=skToOrder;skToOrder=function(raw){if(raw&&raw.src==="b3d"&&Array.isArray(raw.panels))return{format:"cehqr",version:2,source:"b3d",order:String(raw.name||"Модель Базиса"),parts:raw.panels,fasteners:raw.fasteners||[],bfurn:Array.isArray(raw.bfurn)?raw.bfurn:undefined,colors:raw.colors&&typeof raw.colors==="object"?raw.colors:undefined,auto:true};return _b3dSk.apply(this,arguments);};}
+if(typeof parseJSON==="function"){const _b3dPJ=parseJSON;parseJSON=function(text){const r=_b3dPJ.apply(this,arguments);
+try{const t=String(text||""),i=t.lastIndexOf('"autoV":');if(!(i>=0&&(parseInt(t.substr(i+8,4).replace(/[^0-9]/g,""),10)||0)>=B3D_AUTOV))b3dReHoles(r);}catch(e){console.warn("b3d reholes",e);}
+return r;};}
+if(typeof expandParts==="function"){const _b3dEP=expandParts;expandParts=function(oid,list){const out=_b3dEP.apply(this,arguments);
+try{if(list&&list._reh&&oid&&typeof localStorage!=="undefined"){const k="w24-reh:"+oid;let was=null;try{was=localStorage.getItem(k);}catch(_){}
+if(!was)setTimeout(()=>{try{if(S.current&&S.current.orderId===oid&&typeof toast==="function"){toast("Присадка пересчитана по новым правилам");try{localStorage.setItem(k,"1");}catch(_){}}}catch(_){}},900);}}catch(_){}
+return out;};}
+try{window.__b3dReHoles=b3dReHoles;}catch(_){}
+if(typeof skToOrder==="function"){const _b3dSk=skToOrder;skToOrder=function(raw){if(raw&&raw.src==="b3d"&&Array.isArray(raw.panels))return{format:"cehqr",version:2,source:"b3d",order:String(raw.name||"Модель Базиса"),parts:raw.panels,fasteners:raw.fasteners||[],bfurn:Array.isArray(raw.bfurn)?raw.bfurn:undefined,colors:raw.colors&&typeof raw.colors==="object"?raw.colors:undefined,auto:true,autoV:raw.autoV||undefined};return _b3dSk.apply(this,arguments);};}
 if(!window.APP_FIRM&&typeof indexedDB!=="undefined"){
 const prev=window.__fetchHook,isLoc=id=>/^B3D\d{1,8}$/.test(String(id||"").toUpperCase());
 const getRec=id=>b3dDbDo("readonly",st=>st.get(String(id).toUpperCase())).catch(()=>null);
@@ -25545,7 +25560,7 @@ document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest
 (function(){const st=document.createElement("style");st.textContent=`.cpd-ov .cpd-r{fill:#DCEBFF;stroke:#0A84FF;stroke-width:2.5;filter:drop-shadow(0 6px 10px rgba(0,0,0,.35))}.cpd-ov[data-st="bad"] .cpd-r{fill:#FFE3E0;stroke:#FF453A}.cpd-ov[data-st="move"] .cpd-r{fill:#E3F8E9;stroke:#30D158}.cpd-ov .cpd-t{fill:#000;font-weight:700;font-family:system-ui,sans-serif}
 html.cpd-on,html.cpd-on body{overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none}.cpd-note{margin:4px 0}`;document.head.appendChild(st);})();
 const CHK_ON=false;
-const CHK_BUILD="353d6e0fe3";
+const CHK_BUILD="275a1427a6";
 const CHK_LS="cehqr-chk-sent";
 const CHK={done:{},last:null,run:false};
 function chkSent(){try{return JSON.parse(localStorage.getItem(CHK_LS)||"{}")||{};}catch(_){return{};}}
@@ -33247,7 +33262,7 @@ return"Технолог 3D · "+({orders:"заказы",order:"заказ",part:
 function otzDev(){const w=Math.round(Math.min(window.innerWidth,(screen&&screen.width)||9999)),ua=navigator.userAgent||"";
 const os=/iPhone|iPad/.test(ua)?"iPhone":/Android/.test(ua)?"Android":/Windows/.test(ua)?"Windows":/Mac OS/.test(ua)?"Mac":"";
 return(w<900?"телефон":"компьютер")+(os?" ("+os+")":"")+", ширина "+w+(window.matchMedia&&matchMedia("(display-mode: standalone)").matches?", как приложение":"");}
-function otzVer(){const b="353d6e0fe3";return/^__/.test(b)?"стенд":b;}
+function otzVer(){const b="275a1427a6";return/^__/.test(b)?"стенд":b;}
 function otzDet(){return{view:otzView(),role:otzRole(),ver:otzVer(),dev:otzDev()};}
 function otzCss(){if(OTZ.css&&Date.now()-OTZ.cssAt<120000)return OTZ.css;let css="";for(const sh of Array.from(document.styleSheets)){try{for(const r of Array.from(sh.cssRules||[]))css+=r.cssText+"\n";}catch(_){}}
 OTZ.css=css.replace(/:root\b/g,"html").replace(/@font-face\s*\{[^}]*\}/g,"");OTZ.cssAt=Date.now();return OTZ.css;}
@@ -52848,7 +52863,7 @@ document.body.appendChild(m);
 });
 })();
 (function(){
-const BUILD="353d6e0fe3";/*cehqr-build*/
+const BUILD="275a1427a6";/*cehqr-build*/
 try{const u=new URL(location.href);if(u.searchParams.has("v")){u.searchParams.delete("v");history.replaceState(history.state,"",u.pathname+u.search+u.hash);}}catch(_){}
 window.__w24VerWait=0;
 if(/^__/.test(BUILD))return;
@@ -52946,7 +52961,7 @@ navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.type===
 <script>
 (function(){
 if(window.__w24obnov)return;window.__w24obnov=1;
-const BUILD="353d6e0fe3";/*cehqr-build*/
+const BUILD="275a1427a6";/*cehqr-build*/
 const SEEN="w24-upd-seen",CACHE="w24-upd-cache";
 const ls={get(k){try{return localStorage.getItem(k);}catch(_){return null;}},set(k,v){try{localStorage.setItem(k,v);}catch(_){}}};
 const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
