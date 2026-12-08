@@ -23096,7 +23096,7 @@ const draw=()=>{const R=(typeof dealSpecRows==="function"&&dealSpecRows(id))||[]
 m.innerHTML=`<div class="modal-card tz-mm"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 style="margin:0">ТЗ · № ${esc(o.num||"")} ${esc(o.client||"")}</h2><button type="button" class="btn sm" data-tz="x">Закрыть</button></div>
       <p class="muted" style="margin:4px 0 10px">Что делаем, как, особенности. ${D.ready?"<b class=\"tz-ok\">✓ Готово</b>":"Пишет дизайнер после договора."}</p>
       <label class="tz-l">Текст ТЗ<textarea id="tzText" rows="7" maxlength="8000"${can?"":" readonly"} placeholder="Размеры, материалы, цвет, ручки, подсветка, техника, особенности стен…">${esc(D.text)}</textarea></label>
-      <div class="tz-ph">${D.photos.map((u,i)=>`<span class="tz-pi"><a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Фото ТЗ ${i+1}"></a>${can?`<button type="button" class="tz-px" data-tz="pdel" data-i="${i}" aria-label="Убрать фото">✕</button>`:""}</span>`).join("")}${can?`<label class="tz-padd">📷 Фото / эскиз<input type="file" accept="image/*" multiple hidden id="tzFile"></label>`:""}</div>
+      <div class="tz-ph">${D.photos.map((u,i)=>`<span class="tz-pi"><a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Фото ТЗ ${i+1}"></a>${can?`<button type="button" class="tz-px" data-tz="pdel" data-i="${i}" aria-label="Убрать фото">✕</button>`:""}</span>`).join("")}${can?`<label class="tz-padd">📷 Фото / эскиз / PDF<input type="file" accept="image/*,application/pdf,.pdf,.xls,.xlsx,.doc,.docx,.csv,.txt,.b3d,.bln,.dwg,.dxf,.zip" multiple hidden id="tzFile"></label>`:""}</div>
       <div class="tz-spec"><b>Спецификация — мелочь по ТЗ</b>${R.length?`<ul>${R.map(r=>{const it=typeof catFind==="function"?catFind(r.name):null,p=it&&typeof catPriceNum==="function"?catPriceNum(it):0;return`<li><span>${esc(r.name)}</span><span class="mono">${esc(typeof supNum==="function"?supNum(r.qty):r.qty)} ${esc(r.unit)}${p?` · ${shpRub(Math.round(p*(+r.qty||0)))}`:` · <span class="muted">нет цены</span>`}</span></li>`;}).join("")}</ul><p class="muted" style="margin:4px 0 0">Итого по ТЗ: <b>${shpRub(sp.sum)}</b>${sp.no?` · без цены: ${sp.no}`:""}</p>`:`<p class="muted" style="margin:4px 0 0">Пусто. Позиции берутся из «Материалов» — с ценами.</p>`}
         ${can?`<button type="button" class="btn sm" data-tz="spec" style="margin-top:6px">${R.length?"Править спецификацию":"+ Составить спецификацию"}</button>`:""}</div>
       <div class="tz-spec"><b>Модель и файлы для технолога</b> <span class="muted">(по желанию)</span>${(()=>{const F=tzFiles(id);return F.length?`<ul class="tz-fl">${F.map(tzFRow).join("")}</ul>`:`<p class="muted" style="margin:4px 0 0">Модель Базиса (.b3d), чертёж, листы, фото — технолог скачает отсюда.</p>`;})()}
@@ -23107,8 +23107,13 @@ for(const x of fs){if(x.size>25*1048576){toast("«"+x.name+"» больше 25 �
 const data=await new Promise(res=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]||"");r.onerror=()=>res("");r.readAsDataURL(x);});
 const j=data?await shpPost({action:"dfileAdd",order:id,name:TZF+x.name,mime:x.type||"application/octet-stream",data}):null;if(j&&j.file){if(!Array.isArray(S.df[id]))S.df[id]=[];S.df[id].push(j.file);}else toast("Файл не загрузился: "+x.name);}
 draw();});
-const f=m.querySelector("#tzFile");if(f)f.addEventListener("change",async()=>{const fs=[...f.files].slice(0,10);if(!fs.length)return;D.text=(m.querySelector("#tzText")||{}).value||D.text;toast("Загружаю фото…");
-for(const x of fs){try{const b=await tzImg(x),j=await shpPost({action:"tzPhoto",deal:id,photo:b});if(j&&j.url)D.photos.push(j.url);}catch(_){toast("Фото не загрузилось");}}draw();});};
+const f=m.querySelector("#tzFile");if(f)f.addEventListener("change",async()=>{const fs=[...f.files].slice(0,10);f.value="";if(!fs.length)return;D.text=(m.querySelector("#tzText")||{}).value||D.text;toast("Загружаю…");
+for(const x of fs){const isImg=/^image\//.test(x.type||"")&&!/heic|heif/i.test(x.type||"")||/\.(jpe?g|png|webp|gif)$/i.test(x.name||"");
+if(isImg){try{const b=await tzImg(x),j=await shpPost({action:"tzPhoto",deal:id,photo:b});if(j&&j.url)D.photos.push(j.url);}catch(_){toast("Фото не загрузилось");}continue;}
+if(x.size>25*1048576){toast("«"+x.name+"» больше 25 МБ — положите на Google Диск и добавьте ссылкой в «Файлах сделки»");continue;}
+const data=await new Promise(res=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]||"");r.onerror=()=>res("");r.readAsDataURL(x);});
+const j=data?await shpPost({action:"dfileAdd",order:id,name:TZF+x.name,mime:x.type||"application/octet-stream",data}):null;if(j&&j.file){if(!Array.isArray(S.df[id]))S.df[id]=[];S.df[id].push(j.file);toast("Добавлено: "+x.name);}else toast("Файл не загрузился: "+x.name);}
+draw();});};
 draw();document.body.appendChild(m);
 const save=async ready=>{D.text=(m.querySelector("#tzText")||{}).value||"";if(ready&&!D.text.trim()){toast("ТЗ обязательно: напишите текст ТЗ");return false;}if(ready&&!((typeof dealSpecRows==="function"&&dealSpecRows(id))||[]).length){toast("Спецификация обязательна: составьте её из «Материалов»");return false;}
 const j=await shpPost({action:"tzSave",deal:id,text:D.text,photos:D.photos,ready:ready||!!D.ready});if(!j)return false;S.shop.tz[id]={text:D.text,photos:D.photos,ready:j.ready||0,who:shpWho(),when:Date.now()};return true;};
@@ -26090,7 +26095,7 @@ document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest
 (function(){const st=document.createElement("style");st.textContent=`.cpd-ov .cpd-r{fill:#DCEBFF;stroke:#0A84FF;stroke-width:2.5;filter:drop-shadow(0 6px 10px rgba(0,0,0,.35))}.cpd-ov[data-st="bad"] .cpd-r{fill:#FFE3E0;stroke:#FF453A}.cpd-ov[data-st="move"] .cpd-r{fill:#E3F8E9;stroke:#30D158}.cpd-ov .cpd-t{fill:#000;font-weight:700;font-family:system-ui,sans-serif}
 html.cpd-on,html.cpd-on body{overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none}.cpd-note{margin:4px 0}`;document.head.appendChild(st);})();
 const CHK_ON=false;
-const CHK_BUILD="5a5555b936";
+const CHK_BUILD="8b17569e15";
 const CHK_LS="cehqr-chk-sent";
 const CHK={done:{},last:null,run:false};
 function chkSent(){try{return JSON.parse(localStorage.getItem(CHK_LS)||"{}")||{};}catch(_){return{};}}
@@ -33834,7 +33839,7 @@ return"Технолог 3D · "+({orders:"заказы",order:"заказ",part:
 function otzDev(){const w=Math.round(Math.min(window.innerWidth,(screen&&screen.width)||9999)),ua=navigator.userAgent||"";
 const os=/iPhone|iPad/.test(ua)?"iPhone":/Android/.test(ua)?"Android":/Windows/.test(ua)?"Windows":/Mac OS/.test(ua)?"Mac":"";
 return(w<900?"телефон":"компьютер")+(os?" ("+os+")":"")+", ширина "+w+(window.matchMedia&&matchMedia("(display-mode: standalone)").matches?", как приложение":"");}
-function otzVer(){const b="5a5555b936";return/^__/.test(b)?"стенд":b;}
+function otzVer(){const b="8b17569e15";return/^__/.test(b)?"стенд":b;}
 function otzDet(){return{view:otzView(),role:otzRole(),ver:otzVer(),dev:otzDev()};}
 function otzCss(){if(OTZ.css&&Date.now()-OTZ.cssAt<120000)return OTZ.css;let css="";for(const sh of Array.from(document.styleSheets)){try{for(const r of Array.from(sh.cssRules||[]))css+=r.cssText+"\n";}catch(_){}}
 OTZ.css=css.replace(/:root\b/g,"html").replace(/@font-face\s*\{[^}]*\}/g,"");OTZ.cssAt=Date.now();return OTZ.css;}
@@ -54429,7 +54434,7 @@ document.body.appendChild(m);
 });
 })();
 (function(){
-const BUILD="5a5555b936";/*cehqr-build*/
+const BUILD="8b17569e15";/*cehqr-build*/
 try{const u=new URL(location.href);if(u.searchParams.has("v")){u.searchParams.delete("v");history.replaceState(history.state,"",u.pathname+u.search+u.hash);}}catch(_){}
 window.__w24VerWait=0;
 if(/^__/.test(BUILD))return;
@@ -54527,7 +54532,7 @@ navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.type===
 <script>
 (function(){
 if(window.__w24obnov)return;window.__w24obnov=1;
-const BUILD="5a5555b936";/*cehqr-build*/
+const BUILD="8b17569e15";/*cehqr-build*/
 const SEEN="w24-upd-seen",CACHE="w24-upd-cache";
 const ls={get(k){try{return localStorage.getItem(k);}catch(_){return null;}},set(k,v){try{localStorage.setItem(k,v);}catch(_){}}};
 const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
