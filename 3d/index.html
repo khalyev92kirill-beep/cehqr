@@ -1461,7 +1461,7 @@ mat.onBeforeCompile=(sh,r)=>{if(ob)ob.call(mat,sh,r);sh.fragmentShader=sh.fragme
 mat.customProgramCacheKey=()=>"w3vc"+ck;return mat;}
 function w3Part(mat){w3VC(mat);if(mat&&W3F.on){mat.polygonOffset=true;mat.polygonOffsetFactor=W3F.pof;mat.polygonOffsetUnits=W3F.pou;}return mat;}
 const W3R={on:true,shd:0,exp:0.97,hemi:0.6,sun:0.62,fill:0.1,camL:0.3,irr:0.12,N:32,Nm:16,alpha:0.88,wait:600,floorOp:0.75,
-k:{ldsp:[0.78,0,0.5],fac:[0.6,0,0.65],gloss:[0.1,0,1.1],dvp:[0.9,0,0.4],glass:[0.05,0,1.3],mirror:[0.04,1,1],metal:[0.2,1,1.7],plast:[0.45,0,0.7],wall:[0.95,0,0.35]}};
+k:{ldsp:[0.78,0,0.5],fac:[0.6,0,0.65],gloss:[0.1,0,1.1],dvp:[0.9,0,0.4],glass:[0.05,0,1.3],mirror:[0.04,1,1],metal:[0.2,1,1.7],plast:[0.58,0,0.55],wall:[0.95,0,0.35]}};
 try{if(window.__w3plain||/[?&#]look=0/.test(location.search+location.hash))W3R.on=false;if(perfWeak()){W3R.on=false;W3R.N=0;}window.__w3r=W3R;}catch(_){}
 function w3Mob(){try{return matchMedia("(pointer:coarse)").matches||/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);}catch(_){return false;}}
 function w3LiteGet(){try{return sessionStorage.getItem("w24-w3lite")==="1"||!!window.__w3lite;}catch(_){return false;}}
@@ -1485,6 +1485,28 @@ sh.fragmentShader="uniform float w3Raw;\nuniform sampler2D w3Lm;\nuniform vec3 w
 .replace("#include <map_fragment>","#ifdef USE_MAP\n vec4 texelColor=texture2D(map,vUv); texelColor.rgb=pow(texelColor.rgb,vec3(2.2)); diffuseColor*=texelColor;\n#endif")
 .replace("#include <tonemapping_fragment>","gl_FragColor.rgb*="+W3R.exp.toFixed(3)+"; if(w3Raw<0.5) gl_FragColor.rgb=w3Neutral(gl_FragColor.rgb);")
 .replace("#include <encodings_fragment>","if(w3Raw<0.5) gl_FragColor=LinearTosRGB(gl_FragColor);");}
+function w3SmoothCore(P,I,deg){const nT=(I.length/3)|0,nV=(P.length/3)|0;if(!nT||!nV||nT>200000)return null;
+let ax=Infinity,ay=Infinity,az=Infinity,bx=-Infinity,by=-Infinity,bz=-Infinity;for(let v=0;v<nV;v++){const x=P[v*3],y=P[v*3+1],z=P[v*3+2];if(x<ax)ax=x;if(y<ay)ay=y;if(z<az)az=z;if(x>bx)bx=x;if(y>by)by=y;if(z>bz)bz=z;}
+const diag=Math.hypot(bx-ax,by-ay,bz-az);if(!(diag>0)||!isFinite(diag))return null;const q=1/Math.max(1e-9,diag*2e-5);
+const QI=new Int32Array(nV*3),wid=new Int32Array(nV),map=new Map();let nW=0;
+for(let v=0;v<nV;v++){const xi=Math.round((P[v*3]-ax)*q),yi=Math.round((P[v*3+1]-ay)*q),zi=Math.round((P[v*3+2]-az)*q);QI[v*3]=xi;QI[v*3+1]=yi;QI[v*3+2]=zi;
+const h=(Math.imul(xi,73856093)^Math.imul(yi,19349663)^Math.imul(zi,83492791))|0;let L=map.get(h);if(!L){L=[];map.set(h,L);}let f=-1;for(let k=0;k<L.length;k++){const u=L[k];if(QI[u*3]===xi&&QI[u*3+1]===yi&&QI[u*3+2]===zi){f=u;break;}}
+if(f<0){wid[v]=nW++;L.push(v);}else wid[v]=wid[f];}
+const FA=new Float32Array(nT*3),FU=new Float32Array(nT*3);
+for(let f=0;f<nT;f++){const a=I[f*3]*3,b=I[f*3+1]*3,c=I[f*3+2]*3;const ux=P[b]-P[a],uy=P[b+1]-P[a+1],uz=P[b+2]-P[a+2],vx=P[c]-P[a],vy=P[c+1]-P[a+1],vz=P[c+2]-P[a+2];
+const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,l=Math.hypot(nx,ny,nz);FA[f*3]=nx;FA[f*3+1]=ny;FA[f*3+2]=nz;if(l>0){FU[f*3]=nx/l;FU[f*3+1]=ny/l;FU[f*3+2]=nz/l;}}
+const off=new Int32Array(nW+1);for(let k=0;k<nT*3;k++)off[wid[I[k]]+1]++;for(let w=0;w<nW;w++)off[w+1]+=off[w];const cur=off.slice(0,nW),adj=new Int32Array(nT*3);for(let k=0;k<nT*3;k++)adj[cur[wid[I[k]]]++]=(k/3)|0;
+const cosT=Math.cos((deg||50)*Math.PI/180),oP=new Float32Array(nT*9),oN=new Float32Array(nT*9),oI=new Uint32Array(nT*3),first=new Int32Array(nW).fill(-1),next=new Int32Array(nT*3),QN=new Int8Array(nT*9);let n=0;
+for(let f=0;f<nT;f++){const fx=FU[f*3],fy=FU[f*3+1],fz=FU[f*3+2];
+for(let c=0;c<3;c++){const v=I[f*3+c],w=wid[v];let sx=0,sy=0,sz=0;for(let k=off[w];k<off[w+1];k++){const g=adj[k];if(g===f||fx*FU[g*3]+fy*FU[g*3+1]+fz*FU[g*3+2]>=cosT){sx+=FA[g*3];sy+=FA[g*3+1];sz+=FA[g*3+2];}}
+let l=Math.hypot(sx,sy,sz);if(!(l>0)){sx=fx;sy=fy;sz=fz;l=Math.hypot(sx,sy,sz);if(!(l>0)){sx=0;sy=0;sz=1;l=1;}}sx/=l;sy/=l;sz/=l;
+const qx=Math.round(sx*120),qy=Math.round(sy*120),qz=Math.round(sz*120);let j=first[w];while(j>=0&&!(QN[j*3]===qx&&QN[j*3+1]===qy&&QN[j*3+2]===qz))j=next[j];
+if(j<0){j=n++;oP[j*3]=P[v*3];oP[j*3+1]=P[v*3+1];oP[j*3+2]=P[v*3+2];oN[j*3]=sx;oN[j*3+1]=sy;oN[j*3+2]=sz;QN[j*3]=qx;QN[j*3+1]=qy;QN[j*3+2]=qz;next[j]=first[w];first[w]=j;}
+oI[f*3+c]=j;}}
+return{p:oP.slice(0,n*3),n:oN.slice(0,n*3),i:n>65535?oI:new Uint16Array(oI)};}
+function w3Smooth(geo,deg){try{const pa=geo.attributes.position,ia=geo.index,r=pa&&ia?w3SmoothCore(pa.array,ia.array,deg):null;
+if(r){geo.setAttribute("position",new THREE.BufferAttribute(r.p,3));geo.setAttribute("normal",new THREE.BufferAttribute(r.n,3));geo.setIndex(new THREE.BufferAttribute(r.i,1));return geo;}}catch(e){try{console.warn("w3smooth",e);}catch(_){}}
+geo.computeVertexNormals();return geo;}
 function w3Mat(o,kind,lin){o=Object.assign({},o||{});if(!w3RealOn())return o.shininess!=null?new THREE.MeshPhongMaterial(o):new THREE.MeshLambertMaterial(o);
 ["shininess","specular","reflectivity","combine"].forEach(k=>{delete o[k];});const K=W3R.k[kind]||W3R.k.ldsp;
 if(o.color!=null&&!lin)o.color=new THREE.Color(o.color).convertSRGBToLinear();o.roughness=K[0];o.metalness=K[1];o.envMapIntensity=K[2];
@@ -2049,7 +2071,7 @@ if(exact&&exact.v===2){
 const g0=new THREE.Group();scene.add(g0);opt._exactGroup=g0;const mats={},geos=[];
 const matOf=(c,mt)=>mats[c+mt]||(mats[c+mt]=w3Mat({color:new THREE.Color(c),shininess:mt?90:25,specular:mt?0x777777:0x151515,side:THREE.DoubleSide},mt?"metal":"plast"));
 const geoOf=gi=>{if(geos[gi])return geos[gi];const G=exact.g[gi];geos[gi]=(G&&G.q||[]).map(q=>{try{const geo=new THREE.BufferGeometry();
-geo.setAttribute("position",new THREE.BufferAttribute(new Float32Array(b64(q.p)),3));geo.setIndex(new THREE.BufferAttribute(q.b===4?new Uint32Array(b64(q.i)):new Uint16Array(b64(q.i)),1));geo.computeVertexNormals();return{geo,mat:matOf(q.c,q.mt)};}catch(e){return null;}}).filter(Boolean);return geos[gi];};
+geo.setAttribute("position",new THREE.BufferAttribute(new Float32Array(b64(q.p)),3));geo.setIndex(new THREE.BufferAttribute(q.b===4?new Uint32Array(b64(q.i)):new Uint16Array(b64(q.i)),1));w3Smooth(geo);return{geo,mat:matOf(q.c,q.mt)};}catch(e){return null;}}).filter(Boolean);return geos[gi];};
 exact.it.forEach(r=>{const G=exact.g[r[0]];if(!G)return;const kr=isKrep({n:G.n,b:[0,0,0,99,99,99]});
 const M=new THREE.Matrix4().set(r[1]*K,r[2]*K,r[3]*K,(r[10]-C[0])*K,r[4]*K,r[5]*K,r[6]*K,(r[11]-C[1])*K,r[7]*K,r[8]*K,r[9]*K,(r[12]-C[2])*K,0,0,0,1);
 geoOf(r[0]).forEach(x=>{const m=new THREE.Mesh(x.geo,x.mat);m.matrixAutoUpdate=false;m.matrix.copy(M);m.userData.anC=[r[10],r[11],r[12]];m.userData.anN=G.n||"";(kr?krepGroupX:g0).add(m);});});
@@ -2068,7 +2090,7 @@ if(opt._krepTest&&!room){const f=[],k=[];for(let t=0;t<allIdx.length;t+=3){const
 const cx=(q[a*3]+q[b*3]+q[c*3])/3*exact.s+exact.o[0],cy=(q[a*3+1]+q[b*3+1]+q[c*3+1])/3*exact.s+exact.o[1],cz=(q[a*3+2]+q[b*3+2]+q[c*3+2])/3*exact.s+exact.o[2];
 (opt._krepTest(cx,cy,cz)?k:f).push(a,b,c);}
 idxF=new Uint32Array(f);idxK=k.length?new Uint32Array(k):null;}
-const mk=ix=>{const geo=new THREE.BufferGeometry();geo.setAttribute("position",new THREE.BufferAttribute(pos,3));geo.setIndex(new THREE.BufferAttribute(ix,1));geo.computeVertexNormals();return geo;};
+const mk=ix=>{const geo=new THREE.BufferGeometry();geo.setAttribute("position",new THREE.BufferAttribute(pos,3));geo.setIndex(new THREE.BufferAttribute(ix,1));return w3Smooth(geo);};
 const geo=mk(idxF);
 let col=mm.c||"#a0a4a8";if(/^#f[ef]f[ef]f[ef]$/i.test(col)&&/khrom|хром|stal|nikel|profil/i.test(mm.n))col="#c9cdd2";
 const metal=/khrom|хром|stal|сталь|nikel|никел|tsink|цинк|zink|profil|alyum|алюм/i.test(mm.n);
@@ -26913,7 +26935,7 @@ document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest
 (function(){const st=document.createElement("style");st.textContent=`.cpd-ov .cpd-r{fill:#DCEBFF;stroke:#0A84FF;stroke-width:2.5;filter:drop-shadow(0 6px 10px rgba(0,0,0,.35))}.cpd-ov[data-st="bad"] .cpd-r{fill:#FFE3E0;stroke:#FF453A}.cpd-ov[data-st="move"] .cpd-r{fill:#E3F8E9;stroke:#30D158}.cpd-ov .cpd-t{fill:#000;font-weight:700;font-family:system-ui,sans-serif}
 html.cpd-on,html.cpd-on body{overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none}.cpd-note{margin:4px 0}`;document.head.appendChild(st);})();
 const CHK_ON=false;
-const CHK_BUILD="ec7f33c171";
+const CHK_BUILD="692e97bb69";
 const CHK_LS="cehqr-chk-sent";
 const CHK={done:{},last:null,run:false};
 function chkSent(){try{return JSON.parse(localStorage.getItem(CHK_LS)||"{}")||{};}catch(_){return{};}}
@@ -34977,7 +34999,7 @@ return"Технолог 3D · "+({orders:"заказы",order:"заказ",part:
 function otzDev(){const w=Math.round(Math.min(window.innerWidth,(screen&&screen.width)||9999)),ua=navigator.userAgent||"";
 const os=/iPhone|iPad/.test(ua)?"iPhone":/Android/.test(ua)?"Android":/Windows/.test(ua)?"Windows":/Mac OS/.test(ua)?"Mac":"";
 return(w<900?"телефон":"компьютер")+(os?" ("+os+")":"")+", ширина "+w+(window.matchMedia&&matchMedia("(display-mode: standalone)").matches?", как приложение":"");}
-function otzVer(){const b="ec7f33c171";return/^__/.test(b)?"стенд":b;}
+function otzVer(){const b="692e97bb69";return/^__/.test(b)?"стенд":b;}
 function otzDet(){return{view:otzView(),role:otzRole(),ver:otzVer(),dev:otzDev()};}
 function otzCss(){if(OTZ.css&&Date.now()-OTZ.cssAt<120000)return OTZ.css;let css="";for(const sh of Array.from(document.styleSheets)){try{for(const r of Array.from(sh.cssRules||[]))css+=r.cssText+"\n";}catch(_){}}
 OTZ.css=css.replace(/:root\b/g,"html").replace(/@font-face\s*\{[^}]*\}/g,"");OTZ.cssAt=Date.now();return OTZ.css;}
@@ -58205,7 +58227,7 @@ document.body.appendChild(m);
 });
 })();
 (function(){
-const BUILD="ec7f33c171";/*cehqr-build*/
+const BUILD="692e97bb69";/*cehqr-build*/
 try{const u=new URL(location.href);if(u.searchParams.has("v")){u.searchParams.delete("v");history.replaceState(history.state,"",u.pathname+u.search+u.hash);}}catch(_){}
 window.__w24VerWait=0;
 if(/^__/.test(BUILD))return;
@@ -58308,7 +58330,7 @@ navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.type===
 <script>
 (function(){
 if(window.__w24obnov)return;window.__w24obnov=1;
-const BUILD="ec7f33c171";/*cehqr-build*/
+const BUILD="692e97bb69";/*cehqr-build*/
 const SEEN="w24-upd-seen",CACHE="w24-upd-cache";
 const ls={get(k){try{return localStorage.getItem(k);}catch(_){return null;}},set(k,v){try{localStorage.setItem(k,v);}catch(_){}}};
 const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
