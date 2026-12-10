@@ -8682,8 +8682,8 @@ if(S.view==="shop"&&S.shop&&S.shop.mode==="form")return true;
 return false;}
 const SCR=new Set();
 document.addEventListener("scroll",ev=>{const t=ev.target;if(t&&t.nodeType===1){SCR.add(t);if(SCR.size>40)SCR.delete(SCR.values().next().value);}},{capture:true,passive:true});
-let bgN=0,gestAt=0,inKeep=0;
-["pointerdown","keydown","click","input","change","submit"].forEach(t=>document.addEventListener(t,ev=>{if(ev.isTrusted)gestAt=Date.now();},{capture:true,passive:true}));
+let bgN=0,gestAt=0,inKeep=0,actAt=0;
+["pointerdown","keydown","click","input","change","submit"].forEach(t=>document.addEventListener(t,ev=>{actAt=Date.now();if(ev.isTrusted)gestAt=Date.now();},{capture:true,passive:true}));
 function bg(){if(bgN<=0||posts>0||Date.now()-postAt<1500||Date.now()-gestAt<400)return false;
 const e=window.event;return!(e&&e.isTrusted&&/^(click|pointer|mouse|touch|key|input|change|submit)/.test(e.type||""));}
 const KA=["data-id","data-deal","data-st","data-tk","data-chat","data-k","data-v","data-kbi","data-day"];
@@ -8753,19 +8753,22 @@ if(x.t!==old)refresh(m);})
 function fromStore(m){const e=get(m);if(e||!m.abs||!window.caches)return Promise.resolve(e);
 return caches.open("cehqr-data").then(c=>c.match(m.abs).then(r=>r&&r.ok?r.text().then(v=>{if(!ENC.test(v)){c.delete(m.abs).catch(()=>{});return null;}
 const x={v,at:0};omem.set(m.k,x);oSize+=v.length;return x;}):null)).catch(()=>null);}
-const _f=window.fetch;
+const _f=window.fetch,seen=new Set(),ACTWIN=60000;let uPosts=0,uPostAt=0;
 window.fetch=function(u,o){
 let m=null;
 try{const meth=String(o&&o.method||"GET").toUpperCase();
-if(meth!=="GET"){if(isApi(u)){posts++;postAt=Date.now();const p=_f.apply(this,arguments);const done=()=>{posts--;postAt=Date.now();};p.then(done,done);return p;}return _f.apply(this,arguments);}
+if(meth!=="GET"){if(isApi(u)){const usr=Date.now()-actAt<ACTWIN;posts++;postAt=Date.now();if(usr){uPosts++;uPostAt=postAt;}const p=_f.apply(this,arguments);const done=()=>{posts--;postAt=Date.now();if(usr){uPosts--;uPostAt=postAt;}};p.then(done,done);return p;}return _f.apply(this,arguments);}
 m=keyOf(u);}catch(_){m=null;}
 if(!m)return _f.apply(this,arguments);
-const self=this,fresh=posts>0||Date.now()-postAt<AFTERPOST||Date.now()-forceAt<3000;
+const self=this,now=Date.now(),fresh=posts>0||now-postAt<AFTERPOST||now-forceAt<3000;
+const strict=uPosts>0||now-uPostAt<AFTERPOST||now-forceAt<3000;
 return fromStore(m).then(e=>{
-if(!e||(fresh&&m.api)){
-return net(m,u,o,self).then(x=>x.res,err=>{if(e)return resp(e.v);throw err;});}
+const soft=!!e&&fresh&&m.api&&!strict&&!seen.has(m.k);
+if(!e||(fresh&&m.api&&!soft)){
+seen.add(m.k);return net(m,u,o,self).then(x=>x.res,err=>{if(e)return resp(e.v);throw err;});}
+seen.add(m.k);
 const one=once[m.k]&&Date.now()-once[m.k]<3000;delete once[m.k];
-if(!one&&Date.now()-e.at>FRESH)reval(m,u,o,e.v);
+if(soft||(!one&&Date.now()-e.at>FRESH))reval(m,u,o,e.v);
 return resp(e.v);});
 };
 let forceAt=0;
@@ -8781,7 +8784,7 @@ const WAIT=/^\s*(Загружаю|Считаю)/;
 function mark(n){if(n.nodeType!==1)return;if(n.classList.contains("muted")&&!n.classList.contains("cch-wait")&&WAIT.test(n.textContent||""))n.classList.add("cch-wait");
 if(!n.firstElementChild)return;const L=n.getElementsByClassName("muted");for(let i=0;i<L.length;i++){const x=L[i];if(!x.classList.contains("cch-wait")&&WAIT.test(x.textContent||""))x.classList.add("cch-wait");}}
 try{new MutationObserver(ms=>{for(const r of ms){const A=r.addedNodes;for(let i=0;i<A.length;i++)if(A[i].nodeType===1)mark(A[i]);}}).observe(document.documentElement,{childList:true,subtree:true});}catch(_){}
-return{R,warm,keep,bg,bgRun,purgePin,purgeAll,purgeOrders,keyOf,userBusy,stats:()=>({mem:mem.size,ls:Object.keys(idx).length,lsSize:total(),orders:omem.size,ordersSize:oSize,inflight:Object.keys(infl).length})};
+return{R,warm,keep,bg,bgRun,purgePin,purgeAll,purgeOrders,keyOf,userBusy,stats:()=>({fresh:posts>0||Date.now()-postAt<AFTERPOST,strict:uPosts>0||Date.now()-uPostAt<AFTERPOST,seen:seen.size,mem:mem.size,ls:Object.keys(idx).length,lsSize:total(),orders:omem.size,ordersSize:oSize,inflight:Object.keys(infl).length})};
 })();
 const HELP_ERR=[];
 const hEsc=v=>String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -26907,7 +26910,7 @@ document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest
 (function(){const st=document.createElement("style");st.textContent=`.cpd-ov .cpd-r{fill:#DCEBFF;stroke:#0A84FF;stroke-width:2.5;filter:drop-shadow(0 6px 10px rgba(0,0,0,.35))}.cpd-ov[data-st="bad"] .cpd-r{fill:#FFE3E0;stroke:#FF453A}.cpd-ov[data-st="move"] .cpd-r{fill:#E3F8E9;stroke:#30D158}.cpd-ov .cpd-t{fill:#000;font-weight:700;font-family:system-ui,sans-serif}
 html.cpd-on,html.cpd-on body{overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none}.cpd-note{margin:4px 0}`;document.head.appendChild(st);})();
 const CHK_ON=false;
-const CHK_BUILD="7f8ee999d4";
+const CHK_BUILD="b40cd8fa29";
 const CHK_LS="cehqr-chk-sent";
 const CHK={done:{},last:null,run:false};
 function chkSent(){try{return JSON.parse(localStorage.getItem(CHK_LS)||"{}")||{};}catch(_){return{};}}
@@ -34971,7 +34974,7 @@ return"Технолог 3D · "+({orders:"заказы",order:"заказ",part:
 function otzDev(){const w=Math.round(Math.min(window.innerWidth,(screen&&screen.width)||9999)),ua=navigator.userAgent||"";
 const os=/iPhone|iPad/.test(ua)?"iPhone":/Android/.test(ua)?"Android":/Windows/.test(ua)?"Windows":/Mac OS/.test(ua)?"Mac":"";
 return(w<900?"телефон":"компьютер")+(os?" ("+os+")":"")+", ширина "+w+(window.matchMedia&&matchMedia("(display-mode: standalone)").matches?", как приложение":"");}
-function otzVer(){const b="7f8ee999d4";return/^__/.test(b)?"стенд":b;}
+function otzVer(){const b="b40cd8fa29";return/^__/.test(b)?"стенд":b;}
 function otzDet(){return{view:otzView(),role:otzRole(),ver:otzVer(),dev:otzDev()};}
 function otzCss(){if(OTZ.css&&Date.now()-OTZ.cssAt<120000)return OTZ.css;let css="";for(const sh of Array.from(document.styleSheets)){try{for(const r of Array.from(sh.cssRules||[]))css+=r.cssText+"\n";}catch(_){}}
 OTZ.css=css.replace(/:root\b/g,"html").replace(/@font-face\s*\{[^}]*\}/g,"");OTZ.cssAt=Date.now();return OTZ.css;}
@@ -58199,7 +58202,7 @@ document.body.appendChild(m);
 });
 })();
 (function(){
-const BUILD="7f8ee999d4";/*cehqr-build*/
+const BUILD="b40cd8fa29";/*cehqr-build*/
 try{const u=new URL(location.href);if(u.searchParams.has("v")){u.searchParams.delete("v");history.replaceState(history.state,"",u.pathname+u.search+u.hash);}}catch(_){}
 window.__w24VerWait=0;
 if(/^__/.test(BUILD))return;
@@ -58302,7 +58305,7 @@ navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.type===
 <script>
 (function(){
 if(window.__w24obnov)return;window.__w24obnov=1;
-const BUILD="7f8ee999d4";/*cehqr-build*/
+const BUILD="b40cd8fa29";/*cehqr-build*/
 const SEEN="w24-upd-seen",CACHE="w24-upd-cache";
 const ls={get(k){try{return localStorage.getItem(k);}catch(_){return null;}},set(k,v){try{localStorage.setItem(k,v);}catch(_){}}};
 const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
