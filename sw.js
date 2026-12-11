@@ -1,12 +1,14 @@
-// Технолог 3D — работа как приложение и без интернета (для уже открытых заказов). Сборка: 16b4981378
-const BUILD="16b4981378", SHELL_C="cehqr-shell", DATA="cehqr-data", LIBC="cehqr-libs";   // имена постоянные: при обновлении сайта сохранённое не стирается
-const SHELL=["./","3d/","manifest.webmanifest","icon-192.png","icon-512.png","apple-touch-icon.png","config.json","w24paint.js"];   // 29.11: config.json (адрес таблицы) и w24paint.js — сразу при установке: раньше они сохранялись только со второго открытия, и без сети приложение было пустым   // 3d/ («Технолог 3D») — сразу: QR на детали должен открыться и без интернета
+// Технолог 3D — работа как приложение и без интернета (для уже открытых заказов). Сборка: d1b4256f7c
+const BUILD="d1b4256f7c", SHELL_C="cehqr-shell", DATA="cehqr-data", LIBC="cehqr-libs";   // имена постоянные: при обновлении сайта сохранённое не стирается
+const SHELL=["./","manifest.webmanifest","icon-192.png","icon-512.png","apple-touch-icon.png","config.json","w24paint.js"];   // 29.11: config.json (адрес таблицы) и w24paint.js — сразу при установке: раньше они сохранялись только со второго открытия, и без сети приложение было пустым
+// 11.12 snap507 (Кирилл: «у кого андроид — всё лагает, не заходят»): 3d/ (та же страница 8,9 МБ), vertaks/, smeta/ при установке БОЛЬШЕ НЕ КАЧАЕМ —
+//   на первом входе слабый Андроид качал приложение дважды. 3d/ ложится в память, когда его откроют, или в простое через 35 с после входа (site_pwa.js; не при «Экономии трафика» и не на 2g/3g) — QR на детали без интернета откроется.
 const LIBS=/cdnjs\.cloudflare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com/;
 const PAGE_WAIT=6000;   // 04.12: страница с сервера не пришла за 6 с, а сохранённая есть — показываем сохранённую (свежая докачается и ляжет в память)
-// установка: страницы берём прямо с сервера (cache:"reload"), а не из кэша браузера — иначе можно сохранить старую
-self.addEventListener("install",e=>{ e.waitUntil(caches.open(SHELL_C).then(c=>Promise.all(SHELL.map(u=>c.add(new Request(u,{cache:"reload"})).catch(()=>{})))
-  .then(()=>c.match("./").then(m=>m&&c.put("index.html",m)).catch(()=>{}))   // index.html — та же страница, что "./": не качаем второй раз
-  .then(()=>Promise.all(["vertaks/","smeta/"].map(p=>c.match(p).then(m=>m&&c.add(new Request(p,{cache:"reload"})).catch(()=>{}))))))
+// установка: файлы берём прямо с сервера (cache:"reload"), а не из кэша браузера — иначе можно сохранить старую.
+// 11.12 snap507: саму страницу "./" — cache:"no-cache" (сервер отвечает «не изменилась» коротко, если только что скачана): раньше первый вход качал её второй раз
+self.addEventListener("install",e=>{ e.waitUntil(caches.open(SHELL_C).then(c=>Promise.all(SHELL.map(u=>c.add(new Request(u,{cache:u==="./"?"no-cache":"reload"})).catch(()=>{})))
+  .then(()=>c.match("./").then(m=>m&&c.put("index.html",m)).catch(()=>{})))   // index.html — та же страница, что "./": не качаем второй раз
   .then(()=>self.skipWaiting())); });
 self.addEventListener("activate",e=>{
   // старые сайты (до номера сборки) хранили страницу в кэше "cehqr-<дата>" и сами не проверяют обновления —
@@ -53,11 +55,14 @@ self.addEventListener("fetch",e=>{
         /\/3d\//.test(u.pathname)?caches.match("3d/").then(v=>v||Response.error()):/\/smeta\//.test(u.pathname)?caches.match("smeta/").then(v=>v||Response.error()):/\/vertaks\//.test(u.pathname)?caches.match("vertaks/").then(v=>v||Response.redirect(ROOT+u.search)):caches.match("./").then(v=>v||caches.match("index.html")))).then(clean);
     // перезагрузка ради новой версии (?v=…) и страницы не из приложения — с сервера, без ожидания по времени (без интернета — сохранённые)
     if(u.searchParams.has("v")||!isApp(u)){ e.respondWith(net().catch(fallback)); return; }
-    const n=net();
-    e.respondWith(new Promise(ok=>{ let done=false; const fin=v=>{ if(!done){ done=true; ok(v); } };
-      const t=setTimeout(()=>saved().then(m=>{ if(m) fin(clean(m)); }).catch(()=>{}),PAGE_WAIT);
-      n.then(res=>{ clearTimeout(t); fin(res); },()=>{ clearTimeout(t); fin(fallback()); }); }));
-    e.waitUntil(n.catch(()=>{}));   // пришла позже сохранённой — всё равно ляжет в память
+    // 11.12 snap507 (Кирилл: «у кого андроид — всё лагает, очень медленно, не заходят»): СОХРАНЁННАЯ — СРАЗУ, свежая качается в фоне и ложится в память
+    //   (раньше каждое открытие ждало скачивания 8,9 МБ). Новая сборка всё равно приходит: страница через 1,5 с спрашивает version.json (site_pwa.js) —
+    //   свежая уже в памяти к следующему открытию; при возврате в приложение / 3 мин без касаний — перезагрузка с ?v= (выше: с сервера).
+    //   Сохранённой нет (первый вход) — как раньше, с сервера.
+    let bgDone; e.waitUntil(new Promise(r=>{ bgDone=r; }));   // фоновая закачка не обрывается, пока не ляжет в память
+    e.respondWith(saved().catch(()=>null).then(m=>{
+      if(m){ net().catch(()=>{}).then(()=>bgDone()); return clean(m); }
+      bgDone(); return net().catch(fallback); }).catch(()=>{ bgDone(); return net().catch(fallback); }));
     return;
   }
   // картинки (значки, заставки, образцы декоров и текстур) — сразу из сохранённых, свежие докачиваем в фоне (повторное открытие без ожидания сети)
