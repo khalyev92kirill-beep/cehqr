@@ -1115,14 +1115,46 @@ if(loop.length>=3)loops.push(loop);}
 G.circles.forEach(ci=>{const l=[];for(let i=0;i<32;i++){const t=i/32*Math.PI*2;l.push([ci.c[0]+ci.r*Math.cos(t),ci.c[1]+ci.r*Math.sin(t)]);}loops.push(l);});
 return loops;
 }
+function cutLoopsThrough(p){const T=+p.T||16,out=[];(typeof cutsShown==="function"?cutsShown(p):(p.cuts||[])).forEach(c=>{try{if(!c||c.face==="E"||c.face==="A"||c.face==="B")return;
+const thr=c.k==="g"?c.face==="T":(c.face==="T"||!(+c.d>0)||+c.d>=T-0.05);if(!thr)return;
+let l=null;if(c.k==="g"&&Array.isArray(c.poly))l=c.poly.map(q=>[+q[0],+q[1]]);else if(Array.isArray(c.path)&&c.path.length){l=shapeLoops(c.path,p.L,p.W).sort((a,b)=>b.length-a.length)[0]||null;}
+if(l&&l.length>=3&&l.every(q=>isFinite(q[0])&&isFinite(q[1])))out.push(l);}catch(_){}});return out;}
+function polyArea(l){let a=0;for(let i=0;i<l.length;i++){const q=l[i],r=l[(i+1)%l.length];a+=q[0]*r[1]-r[0]*q[1];}return a/2;}
+function polyIn(l,x,y){let c=false;for(let i=0,j=l.length-1;i<l.length;j=i++){const a=l[i],b=l[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c;}return c;}
+function polyCutApply(P,C0,L,W){try{
+const C=C0.map(q=>[Math.abs(q[0])<0.6?-1:Math.abs(q[0]-L)<0.6?L+1:q[0],Math.abs(q[1])<0.6?-1:Math.abs(q[1]-W)<0.6?W+1:q[1]]);
+const n=P.length,m=C.length,X=[];
+for(let i=0;i<n;i++){const a=P[i],b=P[(i+1)%n],rx=b[0]-a[0],ry=b[1]-a[1];
+for(let j=0;j<m;j++){const c=C[j],d=C[(j+1)%m],sx=d[0]-c[0],sy=d[1]-c[1],den=rx*sy-ry*sx;if(Math.abs(den)<1e-9)continue;
+const t=((c[0]-a[0])*sy-(c[1]-a[1])*sx)/den,u=((c[0]-a[0])*ry-(c[1]-a[1])*rx)/den;if(t<0||t>=1||u<0||u>=1)continue;
+X.push({i,t,j,u,p:[a[0]+rx*t,a[1]+ry*t]});}}
+if(!X.length){return C.every(q=>polyIn(P,q[0],q[1]))?{hole:true}:null;}
+if(X.length!==2)return null;
+const chain=(V,k1,t1,k2,t2,p1,p2)=>{const o=[p1],N=V.length;let k=k1;if(!(k1===k2&&t1<=t2)){do{k=(k+1)%N;o.push(V[k]);}while(k!==k2);}o.push(p2);return o;};
+const rp=o=>{const k=Math.max(0,Math.floor((o.length-1)/2)),a=o[k],b=o[Math.min(o.length-1,k+1)];return[(a[0]+b[0])/2,(a[1]+b[1])/2];};
+const[A,B]=X[0].i<X[1].i||(X[0].i===X[1].i&&X[0].t<=X[1].t)?[X[0],X[1]]:[X[1],X[0]];
+const pA=chain(P,A.i,A.t,B.i,B.t,A.p,B.p),pB=chain(P,B.i,B.t,A.i,A.t,B.p,A.p);
+const ra=rp(pA),rb=rp(pB),inA=polyIn(C,ra[0],ra[1]),inB=polyIn(C,rb[0],rb[1]);if(inA===inB)return null;
+const keep=inA?pB:pA,S=inA?B:A,E=inA?A:B;
+const[Y1,Y2]=S.j<E.j||(S.j===E.j&&S.u<=E.u)?[S,E]:[E,S];
+const cA=chain(C,Y1.j,Y1.u,Y2.j,Y2.u,Y1.p,Y2.p),cB=chain(C,Y2.j,Y2.u,Y1.j,Y1.u,Y2.p,Y1.p);
+const qa=rp(cA),qb=rp(cB),ia=polyIn(P,qa[0],qa[1]),ib=polyIn(P,qb[0],qb[1]);if(ia===ib)return null;
+let cin=ia?cA:cB;const near=(a,b)=>Math.abs(a[0]-b[0])<1e-6&&Math.abs(a[1]-b[1])<1e-6;if(!near(cin[0],E.p))cin=cin.slice().reverse();if(!near(cin[0],E.p))return null;
+const out=keep.concat(cin.slice(1,-1));return out.length>=3&&Math.abs(polyArea(out))>1?{outer:out}:null;
+}catch(_){return null;}}
+function shapeOutline(p){const CL=cutLoopsThrough(p);if(!p.shape&&!CL.length)return null;
+const loops=p.shape?shapeLoops(p.shape,p.L,p.W):[[[0,0],[+p.L,0],[+p.L,+p.W],[0,+p.W]]];if(!loops.length)return null;
+loops.sort((x,y)=>Math.abs(polyArea(y))-Math.abs(polyArea(x)));
+let outer=loops[0];if(Math.abs(polyArea(outer))<p.L*p.W*0.3)return null;const holes=loops.slice(1);let cutN=0;
+CL.forEach(c=>{const r=polyCutApply(outer,c,+p.L,+p.W);if(r&&r.outer){outer=r.outer;cutN++;}else if(r&&r.hole){holes.push(c);cutN++;}});
+if(!p.shape&&!cutN)return null;
+if(Math.abs(polyArea(outer))<p.L*p.W*0.03)return null;
+return{outer,holes,cutN};}
 function shapeExtrude(p){
-if(typeof THREE==="undefined"||!p.shape)return null;
-try{const loops=shapeLoops(p.shape,p.L,p.W);if(!loops.length)return null;
-const area=l=>{let a=0;for(let i=0;i<l.length;i++){const q=l[i],r=l[(i+1)%l.length];a+=q[0]*r[1]-r[0]*q[1];}return a/2;};
-loops.sort((x,y)=>Math.abs(area(y))-Math.abs(area(x)));
-const outer=loops[0];if(Math.abs(area(outer))<p.L*p.W*0.3)return null;
+if(typeof THREE==="undefined")return null;
+try{const O=shapeOutline(p);if(!O)return null;const outer=O.outer;
 const sh=new THREE.Shape(outer.map(q=>new THREE.Vector2(q[0],q[1])));
-loops.slice(1).forEach(l=>sh.holes.push(new THREE.Path(l.map(q=>new THREE.Vector2(q[0],q[1])))));
+O.holes.forEach(l=>sh.holes.push(new THREE.Path(l.map(q=>new THREE.Vector2(q[0],q[1])))));
 return new THREE.ExtrudeGeometry(sh,{depth:Math.max(p.T||16,1),bevelEnabled:false,curveSegments:8});
 }catch(e){return null;}
 }
@@ -1140,7 +1172,7 @@ if([0,1,2].some(k=>Math.abs(lo[k]-b[k])>2||Math.abs(hi[k]-b[k+3])>2)){geo.dispos
 pos.needsUpdate=true;geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere();
 return geo;
 }
-function shapeFitBox(p,K){try{const f=p.frame,b=p.box;if(!b||b.length!==6||!p.shape)return null;
+function shapeFitBox(p,K){try{const f=p.frame,b=p.box;if(!b||b.length!==6||(!p.shape&&!(p.cuts&&p.cuts.length)))return null;
 const D=[b[3]-b[0],b[4]-b[1],b[5]-b[2]],T=Math.max(+p.T||16,1),L=+p.L,W=+p.W;
 const ax=v=>{if(!v||v.length!==3)return null;const a=v.map(x=>Math.abs(+x)),i=a.indexOf(Math.max(...a));return a[i]>0.999?{i,s:+v[i]>0?1:-1}:null;};
 const tI=[0,1,2].sort((i,j)=>Math.abs(D[i]-T)-Math.abs(D[j]-T))[0];if(Math.abs(D[tI]-T)>2)return null;
@@ -1331,7 +1363,7 @@ const m=c=>new THREE.MeshLambertMaterial({color:c});
 const kmR=typeof kmRedOn==="function"&&kmRedOn()&&typeof kmNeedsEdge==="function"&&kmNeedsEdge(p);
 const side=k2=>e[k2]?m(edge):kmR?m(new THREE.Color(0xff453a)):m(board.clone().multiplyScalar(0.86));
 const mats=[side("W2"),side("W1"),side("L2"),side("L1"),m(board),m(board.clone().multiplyScalar(0.94))];
-const ex=p.shape?shapeExtrude(p):null;
+const ex=(p.shape||(p.cuts&&p.cuts.length))?shapeExtrude(p):null;
 if(ex){ex.translate(-L/2,-W/2,-T/2);ex.scale(k,k,k);}
 let exSide=null;if(ex&&typeof kmPaintGeo==="function"){try{const c3=x=>[x.r,x.g,x.b],bs=board.clone().multiplyScalar(0.86);kmPaintGeo(ex,p,(x,y,z)=>[x/k+L/2,y/k+W/2,z/k+T/2],{face:c3(bs),on:c3(edge),off:kmR?[1,0.27,0.23]:c3(bs)});exSide=new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true});}catch(_){exSide=null;}}
 const box=ex?new THREE.Mesh(ex,[m(board),exSide||m(board.clone().multiplyScalar(0.86))]):new THREE.Mesh(new THREE.BoxGeometry(L*k,W*k,T*k),mats);grp.add(box);
@@ -2719,6 +2751,7 @@ const vis=()=>{const base=!st.explode&&!st.steps&&!st.selected&&!Object.keys(st.
 }catch(e){console.warn("dims",e);}}
 asm.relabel=()=>{dirty=true;if(asm&&asm.loop)asm.loop.poke(300);};
 asm.modDims=()=>!!(asm.dimG&&asm.dimG.children.length);
+asm.outl=art=>{const p=parts.find(x=>String(x.art)===String(art));if(!p)return null;const r={cuts:(p.cuts||[]).length,frame:!!p.frame,shape:!!p.shape,L:p.L,W:p.W,T:p.T,box:p.box};try{const O=shapeOutline(p);r.out=O?O.outer.length:0;r.cutN=O?O.cutN:0;if(O){try{const sh=new THREE.Shape(O.outer.map(q=>new THREE.Vector2(q[0],q[1])));const g=new THREE.ExtrudeGeometry(sh,{depth:Math.max(p.T||16,1),bevelEnabled:false,curveSegments:8});r.ext=g.attributes.position.count;g.dispose();}catch(e){r.extErr=String(e&&e.message||e);}}}catch(e){r.outErr=String(e&&e.message||e);}try{const g=shapeExtrude(p);r.se=g?g.attributes.position.count:0;}catch(e){r.seErr=String(e&&e.message||e);}try{const g=shapeGeoGlobal(p,K);r.geo=g?g.attributes.position.count:0;}catch(e){r.geoErr=String(e&&e.message||e);}try{const g=shapeFitBox(p,K);r.fit=g?g.attributes.position.count:0;}catch(e){r.fitErr=String(e&&e.message||e);}return r;};
 asm.fxInfo=()=>{let inst=0,withE=0,seg=0;[opt._exactGroup].forEach(g=>g&&g.children.forEach(m=>{if(!m.isMesh)return;inst++;const e=m.children.find(c=>c.isLineSegments&&c.userData.fxe);if(e){withE++;seg+=e.geometry.attributes.position.count/2;}}));return{inst,withE,seg};};
 asm.lbInfo=()=>lbShown.map(r=>({k:r.k,code:r.m.userData.code,art:r.m.userData.art,nm:r.o.nm,dims:r.m.userData.dims,sel:!!r.sel,ink:r.sel?((lbCol||{}).sel||LB_INK):LB_INK,halo:LB_HALO}));
 asm.focusBox=(lo,hi)=>{st.target.set(((lo[0]+hi[0])/2-C[0])*K,((lo[1]+hi[1])/2-C[1])*K,((lo[2]+hi[2])/2-C[2])*K);
@@ -26966,7 +26999,7 @@ document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest
 (function(){const st=document.createElement("style");st.textContent=`.cpd-ov .cpd-r{fill:#DCEBFF;stroke:#0A84FF;stroke-width:2.5;filter:drop-shadow(0 6px 10px rgba(0,0,0,.35))}.cpd-ov[data-st="bad"] .cpd-r{fill:#FFE3E0;stroke:#FF453A}.cpd-ov[data-st="move"] .cpd-r{fill:#E3F8E9;stroke:#30D158}.cpd-ov .cpd-t{fill:#000;font-weight:700;font-family:system-ui,sans-serif}
 html.cpd-on,html.cpd-on body{overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none}.cpd-note{margin:4px 0}`;document.head.appendChild(st);})();
 const CHK_ON=false;
-const CHK_BUILD="e5e7184fef";
+const CHK_BUILD="ac989d033f";
 const CHK_LS="cehqr-chk-sent";
 const CHK={done:{},last:null,run:false};
 function chkSent(){try{return JSON.parse(localStorage.getItem(CHK_LS)||"{}")||{};}catch(_){return{};}}
@@ -34625,7 +34658,9 @@ if(ls("cehqr-techpin"))return"tech";if(ls("cehqr-pin")&&!ls("cehqr-officepin")&&
 function kmRedOn(){try{if(typeof clientMode==="function"&&clientMode())return false;return sessionStorage.getItem("w24-kmred")==="1";}catch(_){return false;}}
 function kmAxisOk(f){const ax=v=>{const a=v.map(Math.abs);return a.filter(x=>x>0.999).length===1&&a.filter(x=>x<0.001).length===2;};return ax(f.slice(3,6))&&ax(f.slice(6,9));}
 if(typeof shapeGeoGlobal==="function"){const _kmSG=shapeGeoGlobal;shapeGeoGlobal=function(p,K){
-if(p&&!p.shape&&Array.isArray(p.frame)&&p.frame.length===9&&p.box&&p.L>0&&p.W>0){if(kmAxisOk(p.frame))return null;
+if(p&&!p.shape&&Array.isArray(p.frame)&&p.frame.length===9&&p.box&&p.L>0&&p.W>0){
+let cut=false;try{cut=!!(p.cuts&&p.cuts.length&&typeof cutLoopsThrough==="function"&&cutLoopsThrough(p).length);}catch(_){cut=false;}
+if(kmAxisOk(p.frame)){if(!cut)return null;return _kmSG.apply(this,arguments);}
 const L=+p.L,W=+p.W;return _kmSG.call(this,Object.assign({},p,{shape:[["l",0,0,L,0],["l",L,0,L,W],["l",L,W,0,W],["l",0,W,0,0]]}),K);}
 return _kmSG.apply(this,arguments);};}
 const KM_RED=[1,0.28,0.25],KM_W=[1,1,1];
@@ -35030,7 +35065,7 @@ return"Технолог 3D · "+({orders:"заказы",order:"заказ",part:
 function otzDev(){const w=Math.round(Math.min(window.innerWidth,(screen&&screen.width)||9999)),ua=navigator.userAgent||"";
 const os=/iPhone|iPad/.test(ua)?"iPhone":/Android/.test(ua)?"Android":/Windows/.test(ua)?"Windows":/Mac OS/.test(ua)?"Mac":"";
 return(w<900?"телефон":"компьютер")+(os?" ("+os+")":"")+", ширина "+w+(window.matchMedia&&matchMedia("(display-mode: standalone)").matches?", как приложение":"");}
-function otzVer(){const b="e5e7184fef";return/^__/.test(b)?"стенд":b;}
+function otzVer(){const b="ac989d033f";return/^__/.test(b)?"стенд":b;}
 function otzDet(){return{view:otzView(),role:otzRole(),ver:otzVer(),dev:otzDev()};}
 function otzCss(){if(OTZ.css&&Date.now()-OTZ.cssAt<120000)return OTZ.css;let css="";for(const sh of Array.from(document.styleSheets)){try{for(const r of Array.from(sh.cssRules||[]))css+=r.cssText+"\n";}catch(_){}}
 OTZ.css=css.replace(/:root\b/g,"html").replace(/@font-face\s*\{[^}]*\}/g,"");OTZ.cssAt=Date.now();return OTZ.css;}
@@ -58277,7 +58312,7 @@ document.body.appendChild(m);
 });
 })();
 (function(){
-const BUILD="e5e7184fef";/*cehqr-build*/
+const BUILD="ac989d033f";/*cehqr-build*/
 try{const u=new URL(location.href);if(u.searchParams.has("v")){u.searchParams.delete("v");history.replaceState(history.state,"",u.pathname+u.search+u.hash);}}catch(_){}
 window.__w24VerWait=0;
 if(/^__/.test(BUILD))return;
@@ -58380,7 +58415,7 @@ navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.type===
 <script>
 (function(){
 if(window.__w24obnov)return;window.__w24obnov=1;
-const BUILD="e5e7184fef";/*cehqr-build*/
+const BUILD="ac989d033f";/*cehqr-build*/
 const SEEN="w24-upd-seen",CACHE="w24-upd-cache";
 const ls={get(k){try{return localStorage.getItem(k);}catch(_){return null;}},set(k,v){try{localStorage.setItem(k,v);}catch(_){}}};
 const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
